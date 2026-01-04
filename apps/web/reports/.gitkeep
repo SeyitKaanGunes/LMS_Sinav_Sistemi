@@ -1,0 +1,2 @@
+# This directory stores Lighthouse reports
+# Reports are generated using: npm run lighthouse

@@ -1,0 +1,79 @@
+// Add to end of auth.routes.ts (after Google OAuth, before export)
+
+// ==================== PASSPORT OAUTH ROUTES ====================
+
+import passport from '../config/passport';
+
+// Google OAuth - Initiate
+router.get(
+  '/google/oauth',
+  passport.authenticate('google', { 
+    scope: ['profile', 'email'],
+    session: false 
+  })
+);
+
+// Google OAuth - Callback
+router.get(
+  '/google/callback',
+  passport.authenticate('google', { 
+    session: false,
+    failureRedirect: `${process.env.WEB_URL || 'http://localhost:3000'}/login?error=google_failed`
+  }),
+  async (req: Request, res: Response) => {
+    const user = req.user as any;
+    
+    const payload = { userId: user.id, email: user.email, role: user.role };
+    const accessToken = generateAccessToken(payload);
+    const refreshToken = generateRefreshToken(payload);
+
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: user.id,
+        expiresAt: getRefreshTokenExpiry(),
+      },
+    });
+
+    await logAudit('USER_LOGIN_GOOGLE_OAUTH', user.id, { email: user.email });
+
+    // Redirect to frontend with tokens
+    const redirectUrl = `${process.env.WEB_URL || 'http://localhost:3000'}/auth/callback?token=${accessToken}&refresh=${refreshToken}`;
+    res.redirect(redirectUrl);
+  }
+);
+
+// Microsoft OAuth - Initiate
+router.get(
+  '/microsoft/oauth',
+  passport.authenticate('microsoft', { session: false })
+);
+
+// Microsoft OAuth - Callback
+router.get(
+  '/microsoft/callback',
+  passport.authenticate('microsoft', { 
+    session: false,
+    failureRedirect: `${process.env.WEB_URL || 'http://localhost:3000'}/login?error=microsoft_failed`
+  }),
+  async (req: Request, res: Response) => {
+    const user = req.user as any;
+    
+    const payload = { userId: user.id, email: user.email, role: user.role };
+    const accessToken = generateAccessToken(payload);
+    const refreshToken = generateRefreshToken(payload);
+
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: user.id,
+        expiresAt: getRefreshTokenExpiry(),
+      },
+    });
+
+    await logAudit('USER_LOGIN_MICROSOFT_OAUTH', user.id, { email: user.email });
+
+    const redirectUrl = `${process.env.WEB_URL || 'http://localhost:3000'}/auth/callback?token=${accessToken}&refresh=${refreshToken}`;
+    res.redirect(redirectUrl);
+  }
+);

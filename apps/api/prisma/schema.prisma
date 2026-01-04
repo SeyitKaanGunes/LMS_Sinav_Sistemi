@@ -1,0 +1,957 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  INSTRUCTOR
+  ASSISTANT
+  STUDENT
+  GUEST
+}
+
+enum ContentType {
+  PDF
+  VIDEO
+  MEETING
+  SCORM
+  H5P
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTI_CHOICE
+  TRUE_FALSE
+  FILL_BLANK
+  SHORT_ANSWER
+  MATCHING
+  ORDERING
+  LONG_ANSWER
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  name              String
+  passwordHash      String?   @map("password_hash")
+  role              Role      @default(STUDENT)
+  emailVerified     Boolean   @default(false) @map("email_verified")
+  verificationToken String?   @unique @map("verification_token")
+  tokenExpiresAt    DateTime? @map("token_expires_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // OAuth fields
+  googleId     String? @unique @map("google_id")
+  microsoftId  String? @unique @map("microsoft_id")
+  avatar       String?
+  oauthProvider String? @map("oauth_provider") // 'google' | 'microsoft' | null
+  oauthRaw     Json?   @map("oauth_raw")
+
+  // 2FA fields
+  twoFactorEnabled Boolean @default(false) @map("two_factor_enabled")
+  twoFactorSecret  String? @map("two_factor_secret")
+
+  // Relations
+  ownedCourses    Course[]             @relation("CourseOwner")
+  enrollments     Enrollment[]
+  attempts        Attempt[]
+  auditLogs       AuditLog[]
+  refreshTokens   RefreshToken[]
+  notes           Note[]
+  contentProgress ContentProgress[]
+  pushTokens      PushToken[]
+  omrScans        OMRScan[]
+  rubricScores    AttemptRubricScore[]
+
+  hostedSessions        LiveSession[]        @relation("HostedSessions")
+  sessionParticipations SessionParticipant[] @relation("SessionParticipants")
+
+  // Proctoring relations
+  proctorSessions         ProctorSession[]              @relation("ProctorSessionUser")
+  reviewedProctorSessions ProctorSession[]              @relation("ProctorSessionReviewer")
+  identityVerifications   ProctorIdentityVerification[]
+
+  // SCORM relations
+  uploadedSCORMPackages SCORMPackage[]
+  scormAttempts         SCORMAttempt[]
+  xapiStatements        XAPIStatement[]
+
+  // H5P relations
+  h5pAttempts H5PAttempt[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String   @map("user_id")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Course {
+  id          String   @id @default(uuid())
+  title       String
+  description String?  @db.Text
+  ownerId     String   @map("owner_id")
+  isTemplate  Boolean  @default(false) @map("is_template")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  owner           User                 @relation("CourseOwner", fields: [ownerId], references: [id])
+  modules         Module[]
+  enrollments     Enrollment[]
+  prerequisites   CoursePrerequisite[] @relation("CourseWithPrerequisites")
+  prerequisiteFor CoursePrerequisite[] @relation("PrerequisiteCourse")
+  questionBanks   QuestionBank[]
+  rubrics         Rubric[]
+  scormPackages   SCORMPackage[]
+  LiveSession     LiveSession[]
+  h5pContents     H5PContent[]
+
+  @@map("courses")
+}
+
+model CoursePrerequisite {
+  id                   String @id @default(uuid())
+  courseId             String @map("course_id")
+  prerequisiteCourseId String @map("prerequisite_course_id")
+
+  course             Course @relation("CourseWithPrerequisites", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteCourse Course @relation("PrerequisiteCourse", fields: [prerequisiteCourseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, prerequisiteCourseId])
+  @@map("course_prerequisites")
+}
+
+model Enrollment {
+  id          String    @id @default(uuid())
+  courseId    String    @map("course_id")
+  userId      String    @map("user_id")
+  completedAt DateTime? @map("completed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, userId])
+  @@map("enrollments")
+}
+
+model Module {
+  id        String   @id @default(uuid())
+  courseId  String   @map("course_id")
+  title     String
+  order     Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  course      Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  contents    Content[]
+  quizzes     Quiz[]
+  h5pContents H5PContent[]
+
+  @@map("modules")
+}
+
+model Content {
+  id             String      @id @default(uuid())
+  moduleId       String      @map("module_id")
+  type           ContentType
+  title          String
+  url            String?
+  filePath       String?     @map("file_path")
+  order          Int         @default(0)
+  scormPackageId String?     @map("scorm_package_id")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  updatedAt      DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  module       Module            @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  notes        Note[]
+  progress     ContentProgress[]
+  scormPackage SCORMPackage?     @relation(fields: [scormPackageId], references: [id])
+
+  @@map("contents")
+}
+
+model Quiz {
+  id              String   @id @default(uuid())
+  moduleId        String   @map("module_id")
+  title           String
+  durationMinutes Int      @default(30) @map("duration_minutes")
+  sebRequired     Boolean  @default(false) @map("seb_required")
+  examKey         String?  @map("exam_key")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Random quiz from bank
+  useQuestionBank     Boolean @default(false) @map("use_question_bank")
+  questionBankId      String? @map("question_bank_id")
+  randomQuestionCount Int?    @map("random_question_count")
+  randomFiltersJson   String? @map("random_filters_json")
+  shuffleQuestions    Boolean @default(false) @map("shuffle_questions")
+  shuffleOptions      Boolean @default(false) @map("shuffle_options")
+
+  // Exam mode settings
+  allowedDomainsJson String? @map("allowed_domains_json")
+  examModeEnabled    Boolean @default(false) @map("exam_mode_enabled")
+
+  // Proctoring settings
+  proctoringEnabled     Boolean @default(false) @map("proctoring_enabled")
+  webcamRequired        Boolean @default(false) @map("webcam_required")
+  screenShareRequired   Boolean @default(false) @map("screen_share_required")
+  identityVerification  Boolean @default(false) @map("identity_verification")
+  recordingRequired     Boolean @default(false) @map("recording_required")
+  faceDetectionRequired Boolean @default(false) @map("face_detection_required")
+
+  // Relations
+  module          Module           @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  questions       Question[]
+  attempts        Attempt[]
+  questionBank    QuestionBank?    @relation(fields: [questionBankId], references: [id])
+  omrScans        OMRScan[]
+  LiveSession     LiveSession[]
+  proctorSessions ProctorSession[]
+
+  @@map("quizzes")
+}
+
+model Question {
+  id              String       @id @default(uuid())
+  quizId          String       @map("quiz_id")
+  type            QuestionType
+  prompt          String
+  optionsJson     String?      @map("options_json")
+  answerJson      String       @map("answer_json")
+  points          Int          @default(1)
+  order           Int          @default(0)
+  matchingPairs   Json?        @map("matching_pairs") // For MATCHING questions
+  fillInBlankData Json?        @map("fill_in_blank_data") // For FILL_BLANK questions
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  quiz           Quiz            @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  attemptAnswers AttemptAnswer[]
+
+  @@map("questions")
+}
+
+model Attempt {
+  id              String    @id @default(uuid())
+  quizId          String    @map("quiz_id")
+  userId          String    @map("user_id")
+  startedAt       DateTime  @default(now()) @map("started_at")
+  submittedAt     DateTime? @map("submitted_at")
+  durationSeconds Int?      @map("duration_seconds")
+  scoreTotal      Float?    @map("score_total")
+
+  // Relations
+  quiz             Quiz              @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers          AttemptAnswer[]
+  attemptQuestions AttemptQuestion[]
+  proctorSession   ProctorSession?
+
+  @@map("attempts")
+}
+
+model AttemptAnswer {
+  id           String  @id @default(uuid())
+  attemptId    String  @map("attempt_id")
+  questionId   String  @map("question_id")
+  answerJson   String? @map("answer_json")
+  scoreAwarded Float?  @map("score_awarded")
+
+  // Relations
+  attempt      Attempt              @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question     Question             @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  rubricScores AttemptRubricScore[]
+
+  @@map("attempt_answers")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?  @map("user_id")
+  action    String
+  metaJson  String?  @map("meta_json")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model Note {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  contentId String   @map("content_id")
+  text      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+  @@map("notes")
+}
+
+model ContentProgress {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  contentId    String   @map("content_id")
+  progressJson String   @map("progress_json") @db.Text
+  completed    Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contentId])
+  @@map("content_progress")
+}
+
+// ==================== QUESTION BANK ====================
+
+model QuestionBank {
+  id          String   @id @default(uuid())
+  courseId    String   @map("course_id")
+  name        String
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  course     Course                 @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  questions  BankQuestion[]
+  categories BankQuestionCategory[]
+  quizzes    Quiz[]
+
+  @@map("question_banks")
+}
+
+model BankQuestion {
+  id          String       @id @default(uuid())
+  bankId      String       @map("bank_id")
+  type        QuestionType
+  prompt      String       @db.Text
+  optionsJson String?      @map("options_json") @db.Text
+  answerJson  String       @map("answer_json") @db.Text
+  points      Int          @default(1)
+  difficulty  Difficulty   @default(MEDIUM)
+  categoryId  String?      @map("category_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  // Relations
+  bank             QuestionBank                  @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  category         BankQuestionCategory?         @relation(fields: [categoryId], references: [id])
+  tags             BankQuestionTagsOnQuestions[]
+  attemptQuestions AttemptQuestion[]
+  questionRubric   QuestionRubric?
+
+  @@map("bank_questions")
+}
+
+model BankQuestionTag {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  questions BankQuestionTagsOnQuestions[]
+
+  @@map("bank_question_tags")
+}
+
+model BankQuestionTagsOnQuestions {
+  questionId String @map("question_id")
+  tagId      String @map("tag_id")
+
+  // Relations
+  question BankQuestion    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  tag      BankQuestionTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, tagId])
+  @@map("bank_question_tags_on_questions")
+}
+
+model BankQuestionCategory {
+  id        String   @id @default(uuid())
+  bankId    String   @map("bank_id")
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  bank      QuestionBank   @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  questions BankQuestion[]
+
+  @@map("bank_question_categories")
+}
+
+// Materialized questions for random quiz attempts
+model AttemptQuestion {
+  id                   String  @id @default(uuid())
+  attemptId            String  @map("attempt_id")
+  bankQuestionId       String? @map("bank_question_id")
+  questionSnapshotJson String  @map("question_snapshot_json") @db.Text
+  order                Int     @default(0)
+
+  // Relations
+  attempt      Attempt       @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  bankQuestion BankQuestion? @relation(fields: [bankQuestionId], references: [id])
+
+  @@map("attempt_questions")
+}
+
+// ==================== RUBRIC ====================
+
+model Rubric {
+  id          String   @id @default(uuid())
+  courseId    String   @map("course_id")
+  name        String
+  description String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  course          Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  criteria        RubricCriterion[]
+  questionRubrics QuestionRubric[]
+
+  @@map("rubrics")
+}
+
+model RubricCriterion {
+  id          String   @id @default(uuid())
+  rubricId    String   @map("rubric_id")
+  title       String
+  description String?  @db.Text
+  weight      Float    @default(1)
+  order       Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  rubric       Rubric               @relation(fields: [rubricId], references: [id], onDelete: Cascade)
+  levels       RubricLevel[]
+  rubricScores AttemptRubricScore[]
+
+  @@map("rubric_criteria")
+}
+
+model RubricLevel {
+  id          String   @id @default(uuid())
+  criterionId String   @map("criterion_id")
+  label       String
+  points      Float
+  description String?  @db.Text
+  order       Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  criterion    RubricCriterion      @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+  rubricScores AttemptRubricScore[]
+
+  @@map("rubric_levels")
+}
+
+model QuestionRubric {
+  id         String @id @default(uuid())
+  questionId String @unique @map("question_id")
+  rubricId   String @map("rubric_id")
+
+  // Relations (can link to either Question or BankQuestion)
+  bankQuestion BankQuestion? @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  rubric       Rubric        @relation(fields: [rubricId], references: [id], onDelete: Cascade)
+
+  @@map("question_rubrics")
+}
+
+model AttemptRubricScore {
+  id              String   @id @default(uuid())
+  attemptAnswerId String   @map("attempt_answer_id")
+  criterionId     String   @map("criterion_id")
+  levelId         String?  @map("level_id")
+  points          Float
+  gradedById      String?  @map("graded_by_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  // Relations
+  attemptAnswer AttemptAnswer   @relation(fields: [attemptAnswerId], references: [id], onDelete: Cascade)
+  criterion     RubricCriterion @relation(fields: [criterionId], references: [id], onDelete: Cascade)
+  level         RubricLevel?    @relation(fields: [levelId], references: [id])
+  gradedBy      User?           @relation(fields: [gradedById], references: [id])
+
+  @@unique([attemptAnswerId, criterionId])
+  @@map("attempt_rubric_scores")
+}
+
+// ==================== PUSH NOTIFICATIONS ====================
+
+model PushToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  platform  String // ios, android, web
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("push_tokens")
+}
+
+// ==================== OMR (OPTICAL MARK READER) ====================
+
+enum OMRStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model OMRScan {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  quizId      String?   @map("quiz_id")
+  templateId  String    @map("template_id")
+  scanData    Json      @map("scan_data")
+  imageUri    String?   @map("image_uri")
+  imageBase64 String?   @map("image_base64") @db.Text
+  status      OMRStatus @default(PENDING)
+  processedAt DateTime? @map("processed_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quiz Quiz? @relation(fields: [quizId], references: [id])
+
+  @@index([userId])
+  @@index([quizId])
+  @@map("omr_scans")
+}
+
+enum SessionStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+model LiveSession {
+  id              String               @id @default(uuid())
+  courseId        String?              @map("course_id")
+  quizId          String?              @map("quiz_id")
+  title           String
+  description     String?              @db.Text
+  roomId          String               @unique @map("room_id")
+  password        String?
+  hostId          String               @map("host_id")
+  startTime       DateTime             @map("start_time")
+  endTime         DateTime?            @map("end_time")
+  status          SessionStatus        @default(SCHEDULED)
+  maxParticipants Int?                 @map("max_participants")
+  recordingUrl    String?              @map("recording_url")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  host            User                 @relation("HostedSessions", fields: [hostId], references: [id])
+  course          Course?              @relation(fields: [courseId], references: [id])
+  quiz            Quiz?                @relation(fields: [quizId], references: [id])
+  participants    SessionParticipant[]
+
+  @@index([hostId])
+  @@index([courseId])
+  @@index([status])
+  @@index([startTime])
+  @@map("live_sessions")
+}
+
+model SessionParticipant {
+  id        String      @id @default(uuid())
+  sessionId String      @map("session_id")
+  userId    String      @map("user_id")
+  joinedAt  DateTime?   @map("joined_at")
+  leftAt    DateTime?   @map("left_at")
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User        @relation("SessionParticipants", fields: [userId], references: [id])
+
+  @@unique([sessionId, userId])
+  @@index([sessionId])
+  @@index([userId])
+  @@map("session_participants")
+}
+
+// ==================== PROCTORING (GÖZETLEME) ====================
+
+enum ProctorEventType {
+  FACE_NOT_DETECTED
+  MULTIPLE_FACES
+  TAB_SWITCH
+  WINDOW_BLUR
+  COPY_PASTE_ATTEMPT
+  RIGHT_CLICK
+  DEVTOOLS_OPEN
+  SCREEN_SHARE_STOPPED
+  AUDIO_DETECTED
+  PHONE_DETECTED
+  LOOKING_AWAY
+  IDENTITY_MISMATCH
+  RECORDING_STARTED
+  RECORDING_STOPPED
+  RECORDING_ERROR
+}
+
+enum ProctorRecordingType {
+  WEBCAM
+  SCREEN
+  AUDIO
+}
+
+enum ProctorRecordingStatus {
+  RECORDING
+  UPLOADING
+  COMPLETED
+  FAILED
+}
+
+enum IdentityVerificationStatus {
+  PENDING
+  VERIFIED
+  FAILED
+  EXPIRED
+}
+
+model ProctorSession {
+  id        String @id @default(uuid())
+  attemptId String @unique @map("attempt_id")
+  userId    String @map("user_id")
+  quizId    String @map("quiz_id")
+
+  // Session settings
+  webcamEnabled        Boolean @default(true) @map("webcam_enabled")
+  screenShareEnabled   Boolean @default(false) @map("screen_share_enabled")
+  audioMonitoring      Boolean @default(false) @map("audio_monitoring")
+  faceDetectionEnabled Boolean @default(true) @map("face_detection_enabled")
+
+  // Session state
+  startedAt DateTime  @default(now()) @map("started_at")
+  endedAt   DateTime? @map("ended_at")
+
+  // Trust score (0-100)
+  trustScore Float @default(100) @map("trust_score")
+
+  // Review status
+  reviewedAt   DateTime? @map("reviewed_at")
+  reviewedById String?   @map("reviewed_by_id")
+  reviewNotes  String?   @map("review_notes") @db.Text
+  flagged      Boolean   @default(false)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  attempt              Attempt                      @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  user                 User                         @relation("ProctorSessionUser", fields: [userId], references: [id])
+  quiz                 Quiz                         @relation(fields: [quizId], references: [id])
+  reviewedBy           User?                        @relation("ProctorSessionReviewer", fields: [reviewedById], references: [id])
+  recordings           ProctorRecording[]
+  events               ProctorEvent[]
+  identityVerification ProctorIdentityVerification?
+
+  @@index([userId])
+  @@index([quizId])
+  @@index([flagged])
+  @@map("proctor_sessions")
+}
+
+model ProctorRecording {
+  id        String               @id @default(uuid())
+  sessionId String               @map("session_id")
+  type      ProctorRecordingType
+
+  // Storage info
+  filePath String? @map("file_path")
+  fileUrl  String? @map("file_url")
+  fileSize Int?    @map("file_size") // bytes
+  duration Int? // seconds
+  mimeType String? @map("mime_type")
+
+  // Chunked upload support
+  chunkIndex  Int @default(0) @map("chunk_index")
+  totalChunks Int @default(1) @map("total_chunks")
+
+  status ProctorRecordingStatus @default(RECORDING)
+
+  startedAt  DateTime  @default(now()) @map("started_at")
+  endedAt    DateTime? @map("ended_at")
+  uploadedAt DateTime? @map("uploaded_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  session ProctorSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([status])
+  @@map("proctor_recordings")
+}
+
+model ProctorEvent {
+  id        String           @id @default(uuid())
+  sessionId String           @map("session_id")
+  type      ProctorEventType
+
+  // Event details
+  severity     Int     @default(1) // 1-5, 5 being most severe
+  description  String? @db.Text
+  metadataJson String? @map("metadata_json") @db.Text
+
+  // Screenshot at time of event
+  screenshotPath String? @map("screenshot_path")
+  screenshotUrl  String? @map("screenshot_url")
+
+  // Timestamp within the recording
+  recordingTimestamp Int? @map("recording_timestamp") // seconds into recording
+
+  timestamp DateTime @default(now())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  session ProctorSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([type])
+  @@index([severity])
+  @@index([timestamp])
+  @@map("proctor_events")
+}
+
+model ProctorIdentityVerification {
+  id        String @id @default(uuid())
+  sessionId String @unique @map("session_id")
+
+  // ID document
+  idDocumentPath String? @map("id_document_path")
+  idDocumentUrl  String? @map("id_document_url")
+
+  // Face capture for comparison
+  faceCaptureUrl  String? @map("face_capture_url")
+  faceCapturePath String? @map("face_capture_path")
+
+  // Verification result
+  status     IdentityVerificationStatus @default(PENDING)
+  matchScore Float?                     @map("match_score") // 0-100
+  verifiedAt DateTime?                  @map("verified_at")
+
+  // Manual review
+  manuallyVerified  Boolean @default(false) @map("manually_verified")
+  verifiedById      String? @map("verified_by_id")
+  verificationNotes String? @map("verification_notes") @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  session    ProctorSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  verifiedBy User?          @relation(fields: [verifiedById], references: [id])
+
+  @@map("proctor_identity_verifications")
+}
+
+// ============================================
+// SCORM & xAPI Models
+// ============================================
+
+enum SCORMVersion {
+  SCORM_1_2
+  SCORM_2004
+}
+
+model SCORMPackage {
+  id          String       @id @default(cuid())
+  title       String
+  description String?      @db.Text
+  version     SCORMVersion @default(SCORM_1_2)
+  identifier  String       @unique // From manifest
+
+  // Course relationship
+  courseId String?
+  course   Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  // Package files
+  packagePath String // Storage path in filesystem
+  manifestXml String @db.Text
+  launchUrl   String // Entry point (e.g., "index.html")
+
+  // Metadata from manifest (JSON)
+  metadata Json?
+
+  // Upload info
+  uploadedById String
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id])
+
+  // Relations
+  attempts SCORMAttempt[]
+
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  Content   Content[]
+
+  @@index([courseId])
+  @@index([uploadedById])
+}
+
+model SCORMAttempt {
+  id String @id @default(cuid())
+
+  // Package & User
+  packageId String
+  package   SCORMPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id])
+
+  // SCORM CMI Data (cmi.core.*)
+  lessonStatus String? // "incomplete", "completed", "passed", "failed", "browsed", "not attempted"
+  scoreRaw     Float?
+  scoreMax     Float?
+  scoreMin     Float?
+
+  // Time tracking (ISO 8601 duration format)
+  sessionTime String? // Current session time
+  totalTime   String? // Cumulative time
+
+  // Bookmarking & suspension
+  location    String? // Bookmark location
+  suspendData String? @db.Text // Suspend data for resume
+
+  // Additional CMI data (JSON for flexibility)
+  cmiData Json? @default("{}")
+
+  // Timestamps
+  launchedAt     DateTime  @default(now())
+  lastAccessedAt DateTime  @default(now())
+  completedAt    DateTime?
+
+  @@unique([packageId, userId]) // One attempt per user per package
+  @@index([userId])
+  @@index([packageId])
+}
+
+model XAPIStatement {
+  id String @id @default(cuid())
+
+  // xAPI statement ID (UUID from spec)
+  statementId String @unique
+
+  // Actor (who)
+  actorId   String
+  actor     User   @relation(fields: [actorId], references: [id])
+  actorJson Json // Full actor object
+
+  // Verb (did what)
+  verbId      String // IRI, e.g., "http://adlnet.gov/expapi/verbs/completed"
+  verbDisplay Json // Language map, e.g., {"en-US": "completed"}
+
+  // Object (to what)
+  objectId   String // IRI or activity ID
+  objectType String @default("Activity") // "Activity", "Agent", "Statement", etc.
+  objectJson Json // Full object definition
+
+  // Result (optional - with what result)
+  resultJson Json?
+
+  // Context (optional - in what context)
+  contextJson Json?
+
+  // Authority (optional)
+  authorityJson Json?
+
+  // Timestamps
+  timestamp DateTime @default(now()) // When the event occurred
+  stored    DateTime @default(now()) // When stored in LRS
+
+  @@index([actorId])
+  @@index([verbId])
+  @@index([objectId])
+  @@index([timestamp])
+}
+
+
+model H5PContent {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  moduleId      String?  @map("module_id")
+  
+  title         String
+  description   String?
+  
+  libraryName   String   @map("library_name")
+  majorVersion  Int      @map("major_version")
+  minorVersion  Int      @map("minor_version")
+  
+  h5pFilePath   String   @map("h5p_file_path")
+  extractedPath String   @map("extracted_path")
+  
+  parameters    Json
+  metadata      Json?
+  
+  enableScoring Boolean  @default(true) @map("enable_scoring")
+  enablexAPI    Boolean  @default(true) @map("enable_xapi")
+  
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module        Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  attempts      H5PAttempt[]
+  
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  @@map("h5p_contents")
+}
+
+model H5PAttempt {
+  id            String   @id @default(uuid())
+  h5pContentId  String   @map("h5p_content_id")
+  userId        String   @map("user_id")
+  
+  startedAt     DateTime @default(now()) @map("started_at")
+  completedAt   DateTime? @map("completed_at")
+  
+  score         Float?
+  maxScore      Float?   @map("max_score")
+  success       Boolean?
+  duration      Int?
+  
+  data          Json
+  
+  h5pContent    H5PContent @relation(fields: [h5pContentId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("h5p_attempts")
+}

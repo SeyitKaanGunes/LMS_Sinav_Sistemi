@@ -1,0 +1,117 @@
+
+// ============================================
+// SCORM & xAPI Models
+// ============================================
+
+enum SCORMVersion {
+  SCORM_1_2
+  SCORM_2004
+}
+
+model SCORMPackage {
+  id          String       @id @default(cuid())
+  title       String
+  description String?      @db.Text
+  version     SCORMVersion @default(SCORM_1_2)
+  identifier  String       @unique // From manifest
+  
+  // Course relationship
+  courseId    String?
+  course      Course?      @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  
+  // Package files
+  packagePath String       // Storage path in filesystem
+  manifestXml String       @db.Text
+  launchUrl   String       // Entry point (e.g., "index.html")
+  
+  // Metadata from manifest (JSON)
+  metadata    Json?
+  
+  // Upload info
+  uploadedById String
+  uploadedBy   User        @relation(fields: [uploadedById], references: [id])
+  
+  // Relations
+  attempts    SCORMAttempt[]
+  
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  
+  @@index([courseId])
+  @@index([uploadedById])
+}
+
+model SCORMAttempt {
+  id String @id @default(cuid())
+  
+  // Package & User
+  packageId String
+  package   SCORMPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User         @relation(fields: [userId], references: [id])
+  
+  // SCORM CMI Data (cmi.core.*)
+  lessonStatus String? // "incomplete", "completed", "passed", "failed", "browsed", "not attempted"
+  scoreRaw     Float?
+  scoreMax     Float?
+  scoreMin     Float?
+  
+  // Time tracking (ISO 8601 duration format)
+  sessionTime String? // Current session time
+  totalTime   String? // Cumulative time
+  
+  // Bookmarking & suspension
+  location    String? // Bookmark location
+  suspendData String? @db.Text // Suspend data for resume
+  
+  // Additional CMI data (JSON for flexibility)
+  cmiData Json? @default("{}")
+  
+  // Timestamps
+  launchedAt   DateTime  @default(now())
+  lastAccessedAt DateTime @default(now())
+  completedAt  DateTime?
+  
+  @@unique([packageId, userId]) // One attempt per user per package
+  @@index([userId])
+  @@index([packageId])
+}
+
+model XAPIStatement {
+  id String @id @default(cuid())
+  
+  // xAPI statement ID (UUID from spec)
+  statementId String @unique
+  
+  // Actor (who)
+  actorId   String
+  actor     User   @relation(fields: [actorId], references: [id])
+  actorJson Json   // Full actor object
+  
+  // Verb (did what)
+  verbId      String // IRI, e.g., "http://adlnet.gov/expapi/verbs/completed"
+  verbDisplay Json   // Language map, e.g., {"en-US": "completed"}
+  
+  // Object (to what)
+  objectId   String // IRI or activity ID
+  objectType String @default("Activity") // "Activity", "Agent", "Statement", etc.
+  objectJson Json   // Full object definition
+  
+  // Result (optional - with what result)
+  resultJson Json?
+  
+  // Context (optional - in what context)
+  contextJson Json?
+  
+  // Authority (optional)
+  authorityJson Json?
+  
+  // Timestamps
+  timestamp DateTime @default(now()) // When the event occurred
+  stored    DateTime @default(now()) // When stored in LRS
+  
+  @@index([actorId])
+  @@index([verbId])
+  @@index([objectId])
+  @@index([timestamp])
+}

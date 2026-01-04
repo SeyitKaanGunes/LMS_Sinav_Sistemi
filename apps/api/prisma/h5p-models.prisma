@@ -1,0 +1,52 @@
+
+model H5PContent {
+  id            String   @id @default(uuid())
+  courseId      String   @map("course_id")
+  moduleId      String?  @map("module_id")
+  
+  title         String
+  description   String?
+  
+  libraryName   String   @map("library_name")
+  majorVersion  Int      @map("major_version")
+  minorVersion  Int      @map("minor_version")
+  
+  h5pFilePath   String   @map("h5p_file_path")
+  extractedPath String   @map("extracted_path")
+  
+  parameters    Json
+  metadata      Json?
+  
+  enableScoring Boolean  @default(true) @map("enable_scoring")
+  enablexAPI    Boolean  @default(true) @map("enable_xapi")
+  
+  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module        Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  attempts      H5PAttempt[]
+  
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+  
+  @@map("h5p_contents")
+}
+
+model H5PAttempt {
+  id            String   @id @default(uuid())
+  h5pContentId  String   @map("h5p_content_id")
+  userId        String   @map("user_id")
+  
+  startedAt     DateTime @default(now()) @map("started_at")
+  completedAt   DateTime? @map("completed_at")
+  
+  score         Float?
+  maxScore      Float?   @map("max_score")
+  success       Boolean?
+  duration      Int?
+  
+  data          Json
+  
+  h5pContent    H5PContent @relation(fields: [h5pContentId], references: [id], onDelete: Cascade)
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("h5p_attempts")
+}
