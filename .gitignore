@@ -1,0 +1,84 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Firebase
+google-services.json
+GoogleService-Info.plist
+
+# Build outputs
+dist/
+build/
+.next/
+.expo/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Storage
+storage/uploads/*
+!storage/uploads/.gitkeep
+
+# Database
+*.db
+*.sqlite
+
+# Testing
+coverage/
+
+# Misc
+*.tgz
+*.tsbuildinfo
+
+# Claude Code
+.claude/
+
+# Temporary files
+nul
+*.extracted.txt
+*.requirements.json
+*_raporu.md
+
+# Test files
+*.ldif
+*.sql
+*.h5p
+*.zip
+
+# Images and screenshots
+*.png
+!apps/web/public/**/*.png
+*.jpeg
+!apps/web/public/**/*.jpeg
+*.jpg
+!apps/web/public/**/*.jpg
+
+# Storage directories
+storage/h5p/
+storage/scorm/
+storage/uploads/
+
+# H5P standalone library
+apps/web/public/h5p-standalone/
+
+# PDF and Word documents
+*.pdf
+
+# Scripts (if generated)
+apps/api/scripts/
