@@ -94,6 +94,11 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
   children,
   apiBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000',
 }) => {
+  const apiUrl = React.useMemo(() => {
+    const trimmed = apiBaseUrl.replace(/\/$/, '');
+    return trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+  }, [apiBaseUrl]);
+
   const [session, setSession] = useState<ProctoringSession | null>(null);
   const [isActive, setIsActive] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -103,8 +108,15 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
   const [faceCount, setFaceCount] = useState(0);
   const [settings, setSettings] = useState<ProctoringSettings>(defaultSettings);
 
+  const sessionRef = useRef<ProctoringSession | null>(null);
   const eventQueueRef = useRef<ProctorEvent[]>([]);
+  const lastEventAtRef = useRef<Record<ProctorEventType, number>>({} as any);
   const flushIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const flushInFlightRef = useRef(false);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   // Get auth token
   const getAuthToken = useCallback(() => {
@@ -114,14 +126,64 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
     return null;
   }, []);
 
+  // Flush events to server
+  const flushEvents = useCallback(async () => {
+    if (flushInFlightRef.current) return;
+
+    const currentSession = sessionRef.current;
+    if (!currentSession || eventQueueRef.current.length === 0) return;
+
+    const token = getAuthToken();
+    if (!token) return;
+
+    flushInFlightRef.current = true;
+
+    try {
+      const eventsToFlush = [...eventQueueRef.current];
+      eventQueueRef.current = [];
+
+      for (const event of eventsToFlush) {
+        try {
+          await fetch(`${apiUrl}/proctoring/sessions/${currentSession.id}/events`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              type: event.type,
+              description: event.description,
+              metadata: event.metadata,
+            }),
+          });
+        } catch (error) {
+          console.error('Failed to log event:', error);
+          // Re-add failed events to queue
+          eventQueueRef.current.push(event);
+        }
+      }
+    } finally {
+      flushInFlightRef.current = false;
+    }
+  }, [apiUrl, getAuthToken]);
+
   // Start proctoring session
   const startSession = useCallback(
     async (attemptId: string, quizId: string, proctoringSettings: ProctoringSettings) => {
       try {
+        if (sessionRef.current?.attemptId === attemptId && sessionRef.current?.quizId === quizId) {
+          return;
+        }
+
         const token = getAuthToken();
         if (!token) throw new Error('Not authenticated');
 
-        const response = await fetch(`${apiBaseUrl}/api/proctoring/sessions`, {
+        if (flushIntervalRef.current) {
+          clearInterval(flushIntervalRef.current);
+          flushIntervalRef.current = null;
+        }
+
+        const response = await fetch(`${apiUrl}/proctoring/sessions`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -141,7 +203,7 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
         }
 
         const data = await response.json();
-        setSession({
+        const newSession: ProctoringSession = {
           id: data.session.id,
           attemptId,
           quizId,
@@ -150,26 +212,34 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
           webcamEnabled: proctoringSettings.webcamRequired,
           screenShareEnabled: proctoringSettings.screenShareRequired,
           faceDetectionEnabled: proctoringSettings.faceDetectionRequired,
-        });
+        };
+
+        sessionRef.current = newSession;
+        setSession(newSession);
         setSettings(proctoringSettings);
         setIsActive(true);
         setIsRecording(proctoringSettings.recordingRequired);
         setTrustScore(100);
         setEvents([]);
+        eventQueueRef.current = [];
+        lastEventAtRef.current = {} as any;
 
         // Start event flush interval
-        flushIntervalRef.current = setInterval(flushEvents, 10000);
+        flushIntervalRef.current = setInterval(() => {
+          flushEvents().catch(() => {});
+        }, 10000);
       } catch (error) {
         console.error('Failed to start proctoring session:', error);
         throw error;
       }
     },
-    [apiBaseUrl, getAuthToken]
+    [apiUrl, getAuthToken, flushEvents]
   );
 
   // End proctoring session
   const endSession = useCallback(async () => {
-    if (!session) return;
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
 
     try {
       const token = getAuthToken();
@@ -178,60 +248,37 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
       // Flush remaining events
       await flushEvents();
 
-      await fetch(`${apiBaseUrl}/api/proctoring/sessions/${session.id}/end`, {
+      await fetch(`${apiUrl}/proctoring/sessions/${currentSession.id}/end`, {
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${token}`,
         },
       });
 
+      sessionRef.current = null;
       setSession(null);
       setIsActive(false);
       setIsRecording(false);
+      eventQueueRef.current = [];
 
       if (flushIntervalRef.current) {
         clearInterval(flushIntervalRef.current);
+        flushIntervalRef.current = null;
       }
     } catch (error) {
       console.error('Failed to end proctoring session:', error);
     }
-  }, [session, apiBaseUrl, getAuthToken]);
-
-  // Flush events to server
-  const flushEvents = useCallback(async () => {
-    if (!session || eventQueueRef.current.length === 0) return;
-
-    const token = getAuthToken();
-    if (!token) return;
-
-    const eventsToFlush = [...eventQueueRef.current];
-    eventQueueRef.current = [];
-
-    for (const event of eventsToFlush) {
-      try {
-        await fetch(`${apiBaseUrl}/api/proctoring/sessions/${session.id}/events`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            type: event.type,
-            description: event.description,
-            metadata: event.metadata,
-          }),
-        });
-      } catch (error) {
-        console.error('Failed to log event:', error);
-        // Re-add failed events to queue
-        eventQueueRef.current.push(event);
-      }
-    }
-  }, [session, apiBaseUrl, getAuthToken]);
+  }, [apiUrl, getAuthToken, flushEvents]);
 
   // Log proctoring event
   const logEvent = useCallback(
     (type: ProctorEventType, description?: string, metadata?: Record<string, any>) => {
+      const now = Date.now();
+      const lastAt = lastEventAtRef.current[type] || 0;
+      const throttleMs = type === 'FACE_NOT_DETECTED' || type === 'MULTIPLE_FACES' ? 15000 : 5000;
+      if (throttleMs > 0 && now - lastAt < throttleMs) return;
+      lastEventAtRef.current[type] = now;
+
       const event: ProctorEvent = {
         type,
         timestamp: new Date(),
@@ -290,7 +337,7 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
         formData.append('type', type);
         formData.append('chunkIndex', String(chunkIndex));
 
-        await fetch(`${apiBaseUrl}/api/proctoring/sessions/${session.id}/recordings`, {
+        await fetch(`${apiUrl}/proctoring/sessions/${session.id}/recordings`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -302,7 +349,7 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
         logEvent('RECORDING_ERROR', `Failed to upload ${type} recording chunk`);
       }
     },
-    [session, apiBaseUrl, getAuthToken, logEvent]
+    [session, apiUrl, getAuthToken, logEvent]
   );
 
   // Submit identity verification
@@ -318,7 +365,7 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
         formData.append('idDocument', idDocument);
         formData.append('faceCapture', faceCapture);
 
-        await fetch(`${apiBaseUrl}/api/proctoring/sessions/${session.id}/identity`, {
+        await fetch(`${apiUrl}/proctoring/sessions/${session.id}/identity`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -330,7 +377,7 @@ export const ProctoringProvider: React.FC<ProctoringProviderProps> = ({
         throw error;
       }
     },
-    [session, apiBaseUrl, getAuthToken]
+    [session, apiUrl, getAuthToken]
   );
 
   // Update face count and last detected time

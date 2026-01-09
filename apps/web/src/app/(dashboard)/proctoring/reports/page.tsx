@@ -70,7 +70,7 @@ export default function ProctoringReportsPage() {
     setError('');
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const baseUrl = process.env.NEXT_PUBLIC_API_URL;
       const params = new URLSearchParams();
       params.append('dateRange', dateRange);
@@ -105,7 +105,7 @@ export default function ProctoringReportsPage() {
 
   const exportToCSV = async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const baseUrl = process.env.NEXT_PUBLIC_API_URL;
       const params = new URLSearchParams();
       params.append('dateRange', dateRange);

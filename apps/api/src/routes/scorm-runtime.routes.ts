@@ -1,17 +1,17 @@
 // SCORM Runtime API endpoints - CMI data management
 
 import { Router } from 'express';
-import { PrismaClient } from '@prisma/client';
+import { prisma } from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
+import { authenticate } from '../middleware/auth';
 
 const router = Router();
-const prisma = new PrismaClient();
 
 /**
  * Get CMI data value
  * GET /api/scorm/runtime/:attemptId/cmi/:element
  */
-router.get('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
+router.get('/runtime/:attemptId/cmi/:element(*)', authenticate, async (req, res, next) => {
     try {
         const { attemptId, element } = req.params;
 
@@ -20,7 +20,11 @@ router.get('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
         });
 
         if (!attempt) {
-            throw new AppError('Attempt not found', 404);
+            throw new AppError(404, 'Attempt not found');
+        }
+
+        if (attempt.userId !== req.user!.userId) {
+            throw new AppError(403, 'Access denied');
         }
 
         // Map CMI elements to database fields
@@ -91,7 +95,7 @@ router.get('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
  * Set CMI data value
  * POST /api/scorm/runtime/:attemptId/cmi/:element
  */
-router.post('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
+router.post('/runtime/:attemptId/cmi/:element(*)', authenticate, async (req, res, next) => {
     try {
         const { attemptId, element } = req.params;
         const { value } = req.body;
@@ -101,7 +105,11 @@ router.post('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
         });
 
         if (!attempt) {
-            throw new AppError('Attempt not found', 404);
+            throw new AppError(404, 'Attempt not found');
+        }
+
+        if (attempt.userId !== req.user!.userId) {
+            throw new AppError(403, 'Access denied');
         }
 
         // Update data based on element
@@ -174,9 +182,22 @@ router.post('/runtime/:attemptId/cmi/:element(*)', async (req, res, next) => {
  * Commit CMI data (save current state)
  * POST /api/scorm/runtime/:attemptId/commit
  */
-router.post('/runtime/:attemptId/commit', async (req, res, next) => {
+router.post('/runtime/:attemptId/commit', authenticate, async (req, res, next) => {
     try {
         const { attemptId } = req.params;
+
+        const attempt = await prisma.sCORMAttempt.findUnique({
+            where: { id: attemptId },
+            select: { userId: true },
+        });
+
+        if (!attempt) {
+            throw new AppError(404, 'Attempt not found');
+        }
+
+        if (attempt.userId !== req.user!.userId) {
+            throw new AppError(403, 'Access denied');
+        }
 
         await prisma.sCORMAttempt.update({
             where: { id: attemptId },
@@ -195,7 +216,7 @@ router.post('/runtime/:attemptId/commit', async (req, res, next) => {
  * Finish attempt
  * POST /api/scorm/runtime/:attemptId/finish
  */
-router.post('/runtime/:attemptId/finish', async (req, res, next) => {
+router.post('/runtime/:attemptId/finish', authenticate, async (req, res, next) => {
     try {
         const { attemptId } = req.params;
 
@@ -204,7 +225,11 @@ router.post('/runtime/:attemptId/finish', async (req, res, next) => {
         });
 
         if (!attempt) {
-            throw new AppError('Attempt not found', 404);
+            throw new AppError(404, 'Attempt not found');
+        }
+
+        if (attempt.userId !== req.user!.userId) {
+            throw new AppError(403, 'Access denied');
         }
 
         // Mark as completed if not already

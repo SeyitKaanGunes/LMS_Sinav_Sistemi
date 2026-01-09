@@ -4,7 +4,7 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  url      = "postgresql://lms_user:lms_password@localhost:5433/mini_lms?schema=public"
 }
 
 enum Role {
@@ -33,6 +33,10 @@ enum QuestionType {
   MATCHING
   ORDERING
   LONG_ANSWER
+  FILE_UPLOAD
+  CALCULATION
+  HOTSPOT
+  CODE_EXECUTION
 }
 
 enum Difficulty {
@@ -54,15 +58,21 @@ model User {
   updatedAt         DateTime  @updatedAt @map("updated_at")
 
   // OAuth fields
-  googleId     String? @unique @map("google_id")
-  microsoftId  String? @unique @map("microsoft_id")
-  avatar       String?
+  googleId      String? @unique @map("google_id")
+  microsoftId   String? @unique @map("microsoft_id")
+  avatar        String?
   oauthProvider String? @map("oauth_provider") // 'google' | 'microsoft' | null
-  oauthRaw     Json?   @map("oauth_raw")
+  oauthRaw      Json?   @map("oauth_raw")
 
-  // 2FA fields
-  twoFactorEnabled Boolean @default(false) @map("two_factor_enabled")
-  twoFactorSecret  String? @map("two_factor_secret")
+  // LDAP fields
+  ldapDn     String? @map("ldap_dn") // LDAP Distinguished Name
+  ldapSource String? @map("ldap_source") // Hangi LDAP config ID'si
+  isLdapUser Boolean @default(false) @map("is_ldap_user")
+
+  // SAML fields
+  samlNameId String? @map("saml_name_id") // SAML NameID
+  samlSource String? @map("saml_source") // SAML config ID
+  isSamlUser Boolean @default(false) @map("is_saml_user")
 
   // Relations
   ownedCourses    Course[]             @relation("CourseOwner")
@@ -92,6 +102,35 @@ model User {
   // H5P relations
   h5pAttempts H5PAttempt[]
 
+  // LTI relations
+  ltiLaunches LtiLaunch[]
+
+  // BBB relations
+  createdBbbMeetings BbbMeeting[]
+
+  // MS365 relations
+  ms365Token Ms365Token?
+
+  // Calendar relations
+  googleCalendarToken String?         @map("google_calendar_token") @db.Text
+  calendarEvents      CalendarEvent[]
+  
+  // 2FA fields
+  twoFactorEnabled    Boolean   @default(false) @map("two_factor_enabled")
+  twoFactorSecret     String?   @map("two_factor_secret")
+  backupCodes         String[]  @default([])
+  
+  // Password policy fields
+  passwordHistory     String[]  @default([])
+  passwordChangedAt   DateTime? @map("password_changed_at")
+  passwordExpiresAt   DateTime? @map("password_expires_at")
+  
+  // Metadata for push subscriptions etc.
+  metadata            Json?     @map("metadata")
+  
+  // Relations
+  UserConsent         UserConsent[]
+
   @@map("users")
 }
 
@@ -116,6 +155,13 @@ model Course {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  // Access Control Fields
+  startDate      DateTime? @map("start_date")       // Course available from
+  endDate        DateTime? @map("end_date")         // Course available until
+  accessPassword String?   @map("access_password")  // Password to enroll
+  maxEnrollments Int?      @map("max_enrollments")  // Max students
+  selfEnrollment Boolean   @default(true) @map("self_enrollment") // Allow student self-enrollment
+
   // Relations
   owner           User                 @relation("CourseOwner", fields: [ownerId], references: [id])
   modules         Module[]
@@ -127,6 +173,9 @@ model Course {
   scormPackages   SCORMPackage[]
   LiveSession     LiveSession[]
   h5pContents     H5PContent[]
+
+  // BBB relations
+  bbbMeetings BbbMeeting[]
 
   @@map("courses")
 }
@@ -202,9 +251,10 @@ model Quiz {
   title           String
   durationMinutes Int      @default(30) @map("duration_minutes")
   sebRequired     Boolean  @default(false) @map("seb_required")
-  examKey         String?  @map("exam_key")
-  createdAt       DateTime @default(now()) @map("created_at")
-  updatedAt       DateTime @updatedAt @map("updated_at")
+  examKey         String?   @map("exam_key")
+  deadline        DateTime? @map("deadline")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   // Random quiz from bank
   useQuestionBank     Boolean @default(false) @map("use_question_bank")
@@ -234,6 +284,11 @@ model Quiz {
   omrScans        OMRScan[]
   LiveSession     LiveSession[]
   proctorSessions ProctorSession[]
+  h5PContentId    String?          @map("h5p_content_id")
+  h5pContent      H5PContent?      @relation(fields: [h5PContentId], references: [id])
+
+  // BBB relations
+  bbbMeetings BbbMeeting[]
 
   @@map("quizzes")
 }
@@ -289,20 +344,8 @@ model AttemptAnswer {
   question     Question             @relation(fields: [questionId], references: [id], onDelete: Cascade)
   rubricScores AttemptRubricScore[]
 
+  @@unique([attemptId, questionId])
   @@map("attempt_answers")
-}
-
-model AuditLog {
-  id        String   @id @default(uuid())
-  userId    String?  @map("user_id")
-  action    String
-  metaJson  String?  @map("meta_json")
-  createdAt DateTime @default(now()) @map("created_at")
-
-  // Relations
-  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@map("audit_logs")
 }
 
 model Note {
@@ -903,55 +946,366 @@ model XAPIStatement {
   @@index([timestamp])
 }
 
-
 model H5PContent {
-  id            String   @id @default(uuid())
-  courseId      String   @map("course_id")
-  moduleId      String?  @map("module_id")
-  
-  title         String
-  description   String?
-  
-  libraryName   String   @map("library_name")
-  majorVersion  Int      @map("major_version")
-  minorVersion  Int      @map("minor_version")
-  
-  h5pFilePath   String   @map("h5p_file_path")
-  extractedPath String   @map("extracted_path")
-  
-  parameters    Json
-  metadata      Json?
-  
-  enableScoring Boolean  @default(true) @map("enable_scoring")
-  enablexAPI    Boolean  @default(true) @map("enable_xapi")
-  
-  course        Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  module        Module?  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  attempts      H5PAttempt[]
-  
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
-  
+  id       String  @id @default(uuid())
+  courseId String  @map("course_id")
+  moduleId String? @map("module_id")
+
+  title       String
+  description String?
+
+  libraryName  String @map("library_name")
+  majorVersion Int    @map("major_version")
+  minorVersion Int    @map("minor_version")
+
+  h5pFilePath   String @map("h5p_file_path")
+  extractedPath String @map("extracted_path")
+
+  parameters Json
+  metadata   Json?
+
+  enableScoring Boolean @default(true) @map("enable_scoring")
+  enablexAPI    Boolean @default(true) @map("enable_xapi")
+
+  course   Course       @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module   Module?      @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  attempts H5PAttempt[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  Quiz      Quiz[]
+
   @@map("h5p_contents")
 }
 
 model H5PAttempt {
-  id            String   @id @default(uuid())
-  h5pContentId  String   @map("h5p_content_id")
-  userId        String   @map("user_id")
-  
-  startedAt     DateTime @default(now()) @map("started_at")
-  completedAt   DateTime? @map("completed_at")
-  
-  score         Float?
-  maxScore      Float?   @map("max_score")
-  success       Boolean?
-  duration      Int?
-  
-  data          Json
-  
-  h5pContent    H5PContent @relation(fields: [h5pContentId], references: [id], onDelete: Cascade)
-  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
+  id           String @id @default(uuid())
+  h5pContentId String @map("h5p_content_id")
+  userId       String @map("user_id")
+
+  startedAt   DateTime  @default(now()) @map("started_at")
+  completedAt DateTime? @map("completed_at")
+
+  score    Float?
+  maxScore Float?   @map("max_score")
+  success  Boolean?
+  duration Int?
+
+  data Json
+
+  h5pContent H5PContent @relation(fields: [h5pContentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
   @@map("h5p_attempts")
+}
+
+// ============================================
+// LDAP/AD Integration
+// ============================================
+
+model LdapConfig {
+  id      String  @id @default(cuid())
+  name    String // Display name (e.g., "Company LDAP")
+  enabled Boolean @default(true)
+
+  // Connection settings
+  url          String // ldap://server:389 or ldaps://server:636
+  bindDn       String @map("bind_dn") // Bind user DN
+  bindPassword String @map("bind_password") // Encrypted password
+
+  // Search settings
+  baseDn       String @map("base_dn") // Search base DN
+  searchFilter String @default("(uid={{username}})") @map("search_filter") // {{username}} placeholder
+
+  // Attribute mapping username -> email or uid based on search
+  usernameAttr  String @default("uid") @map("username_attr")
+  emailAttr     String @default("mail") @map("email_attr")
+  firstNameAttr String @default("givenName") @map("first_name_attr")
+  lastNameAttr  String @default("sn") @map("last_name_attr")
+
+  // Options
+  tlsEnabled      Boolean @default(false) @map("tls_enabled")
+  autoCreateUsers Boolean @default(true) @map("auto_create_users") // Auto create users on login
+  defaultRole     Role    @default(STUDENT) @map("default_role")
+
+  // Sync
+  syncEnabled Boolean   @default(false) @map("sync_enabled")
+  lastSyncAt  DateTime? @map("last_sync_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("ldap_configs")
+}
+
+// ============================================
+// SAML/SSO Integration
+// ============================================
+
+model SamlConfig {
+  id      String  @id @default(cuid())
+  name    String // Display name (e.g., "Okta SSO")
+  enabled Boolean @default(true)
+
+  // Service Provider (SP) - Our app
+  spEntityId    String @map("sp_entity_id") // https://lms.company.com/saml/metadata
+  spCallbackUrl String @map("sp_callback_url") // https://lms.company.com/api/auth/saml/callback
+
+  // Identity Provider (IdP)
+  idpEntityId    String? @map("idp_entity_id")
+  idpSsoUrl      String  @map("idp_sso_url") // IdP login URL
+  idpCertificate String  @map("idp_certificate") @db.Text // X.509 cert
+  idpLogoutUrl   String? @map("idp_logout_url")
+
+  // Metadata
+  idpMetadataUrl String? @map("idp_metadata_url") // Auto-fetch metadata
+  idpMetadataXml String? @map("idp_metadata_xml") @db.Text
+
+  // Attribute mapping
+  nameIdFormat  String @default("urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress") @map("name_id_format")
+  emailAttr     String @default("email") @map("email_attr")
+  firstNameAttr String @default("firstName") @map("first_name_attr")
+  lastNameAttr  String @default("lastName") @map("last_name_attr")
+
+  // Options
+  autoCreateUsers Boolean @default(true) @map("auto_create_users")
+  defaultRole     Role    @default(STUDENT) @map("default_role")
+  signRequest     Boolean @default(false) @map("sign_request")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("saml_configs")
+}
+
+// ============================================
+// LTI 1.3 Integration
+// ============================================
+
+model LtiPlatform {
+  id       String @id @default(cuid())
+  name     String // e.g., "Canvas Production"
+  url      String // Platform URL
+  clientId String @unique @map("client_id")
+
+  // OIDC
+  authenticationEndpoint String  @map("authentication_endpoint")
+  accesstokenEndpoint    String  @map("accesstoken_endpoint")
+  authorizationServer    String? @map("authorization_server")
+
+  // JWK
+  publicKey String? @map("public_key") @db.Text // Platform public key (PEM)
+  keySetUrl String? @map("keyset_url") // JWKS URL
+
+  // Deployment
+  deploymentId String? @map("deployment_id")
+
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  launches LtiLaunch[]
+
+  @@map("lti_platforms")
+}
+
+model LtiLaunch {
+  id         String @id @default(cuid())
+  platformId String @map("platform_id")
+  userId     String @map("user_id")
+
+  // Context (Course)
+  contextId    String  @map("context_id") // Course ID in LMS
+  contextLabel String? @map("context_label") // Course code
+  contextTitle String? @map("context_title") // Course name
+
+  // Resource Link
+  resourceLinkId    String  @map("resource_link_id") // Unique link ID
+  resourceLinkTitle String? @map("resource_link_title")
+  resourceLinkDesc  String? @map("resource_link_desc")
+
+  // User info from LTI
+  ltiUserId    String   @map("lti_user_id") // LMS user ID
+  ltiUserEmail String?  @map("lti_user_email")
+  ltiUserName  String?  @map("lti_user_name")
+  ltiUserRoles String[] @map("lti_user_roles") // ["Instructor", "Learner"]
+
+  // Grade passback (AGS)
+  lineItemUrl  String? @map("line_item_url") // AGS endpoint for this resource
+  scoreMaximum Float?  @map("score_maximum")
+
+  // Quiz mapping (optional)
+  quizId    String? @map("quiz_id")
+  attemptId String? @map("attempt_id")
+
+  // Custom params
+  customParams Json? @map("custom_params")
+
+  launchedAt DateTime @default(now()) @map("launched_at")
+
+  // Relations
+  platform LtiPlatform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([platformId])
+  @@index([userId])
+  @@index([resourceLinkId])
+  @@index([contextId])
+  @@map("lti_launches")
+}
+
+// ============================================
+// BigBlueButton Video Conferencing
+// ============================================
+
+model BbbConfig {
+  id        String  @id @default(cuid())
+  name      String // e.g., "Production BBB Server"
+  serverUrl String  @map("server_url") // https://bbb.example.com/bigbluebutton/
+  secret    String // Shared secret
+  enabled   Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("bbb_configs")
+}
+
+model BbbMeeting {
+  id          String @id @default(cuid())
+  meetingId   String @unique @map("meeting_id") // BBB internal ID
+  name        String
+  attendeePw  String @map("attendee_pw") // Student password
+  moderatorPw String @map("moderator_pw") // Instructor password
+
+  // Related to course/quiz
+  courseId  String? @map("course_id")
+  quizId    String? @map("quiz_id")
+  createdBy String  @map("created_by")
+
+  // BBB settings
+  welcome         String?
+  maxParticipants Int?    @map("max_participants")
+  record          Boolean @default(false)
+  autoStartRecord Boolean @default(false) @map("auto_start_recording")
+
+  // Metadata
+  isRunning    Boolean   @default(false) @map("is_running")
+  startTime    DateTime? @map("start_time")
+  endTime      DateTime? @map("end_time")
+  recordingUrl String?   @map("recording_url")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  course  Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+  quiz    Quiz?   @relation(fields: [quizId], references: [id], onDelete: SetNull)
+  creator User    @relation(fields: [createdBy], references: [id])
+
+  @@index([courseId])
+  @@index([quizId])
+  @@index([createdBy])
+  @@map("bbb_meetings")
+}
+
+// ============================================
+// Microsoft 365 Integration
+// ============================================
+
+model Ms365Config {
+  id           String  @id @default(cuid())
+  name         String // e.g., "Organization Tenant"
+  tenantId     String  @map("tenant_id")
+  clientId     String  @map("client_id")
+  clientSecret String  @map("client_secret")
+  enabled      Boolean @default(true)
+
+  // Feature toggles
+  oneDriveEnabled Boolean @default(false) @map("onedrive_enabled")
+  teamsEnabled    Boolean @default(false) @map("teams_enabled")
+  calendarEnabled Boolean @default(false) @map("calendar_enabled")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("ms365_configs")
+}
+
+model Ms365Token {
+  id           String   @id @default(cuid())
+  userId       String   @unique @map("user_id")
+  accessToken  String   @map("access_token") @db.Text
+  refreshToken String?  @map("refresh_token") @db.Text
+  expiresAt    DateTime @map("expires_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([userId])
+  @@map("ms365_tokens")
+}
+
+model CalendarEvent {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  eventType       String   @map("event_type") // QUIZ_DEADLINE, LIVE_SESSION, MANUAL
+  entityId        String   @map("entity_id") // Quiz ID or Meeting ID
+  googleEventId   String?  @map("google_event_id")
+  title           String
+  description     String?  @db.Text
+  startTime       DateTime @map("start_time")
+  endTime         DateTime @map("end_time")
+  location        String?
+  reminderMinutes Int?     @map("reminder_minutes")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([eventType])
+  @@map("calendar_events")
+}
+
+model AuditLog {
+  id         String  @id @default(uuid())
+  userId     String? @map("user_id")
+  action     String
+  resource   String
+  resourceId String? @map("resource_id")
+  ipAddress  String? @map("ip_address")
+  userAgent  String? @map("user_agent")
+  details    Json?
+  success    Boolean @default(true)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([resource])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model UserConsent {
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  consentType String    @map("consent_type")
+  consented   Boolean   @default(true)
+  consentedAt DateTime  @default(now()) @map("consented_at")
+  revokedAt   DateTime? @map("revoked_at")
+  ipAddress   String?   @map("ip_address")
+  userAgent   String?   @map("user_agent")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([consentType])
+  @@map("user_consents")
 }

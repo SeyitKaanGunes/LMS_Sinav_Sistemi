@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     View,
     Text,
@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '@/lib/api';
+import { ThemeColors, useTheme } from '@/context/ThemeContext';
 
 interface LiveSession {
     id: string;
@@ -32,6 +33,8 @@ interface LiveSession {
 
 export default function LiveSessionsScreen() {
     const router = useRouter();
+    const { colors } = useTheme();
+    const styles = useMemo(() => createStyles(colors), [colors]);
     const [sessions, setSessions] = useState<LiveSession[]>([]);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
@@ -139,7 +142,7 @@ export default function LiveSessionsScreen() {
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#3b82f6" />
+                <ActivityIndicator size="large" color={colors.primary} />
                 <Text style={styles.loadingText}>Loading sessions...</Text>
             </View>
         );
@@ -169,44 +172,42 @@ export default function LiveSessionsScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f9fafb',
+        backgroundColor: colors.background,
     },
     loadingContainer: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
+        backgroundColor: colors.background,
     },
     loadingText: {
         marginTop: 12,
-        color: '#6b7280',
+        color: colors.textMuted,
     },
     header: {
-        backgroundColor: '#fff',
+        backgroundColor: colors.surface,
         padding: 16,
         borderBottomWidth: 1,
-        borderBottomColor: '#e5e7eb',
+        borderBottomColor: colors.border,
     },
     headerTitle: {
         fontSize: 24,
         fontWeight: '700',
-        color: '#111827',
+        color: colors.text,
     },
     listContent: {
         padding: 16,
     },
     sessionCard: {
-        backgroundColor: '#fff',
+        backgroundColor: colors.card,
         borderRadius: 12,
         padding: 16,
         marginBottom: 16,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
-        elevation: 3,
+        borderWidth: 1,
+        borderColor: colors.border,
     },
     cardHeader: {
         flexDirection: 'row',
@@ -242,12 +243,12 @@ const styles = StyleSheet.create({
     sessionTitle: {
         fontSize: 18,
         fontWeight: '600',
-        color: '#111827',
+        color: colors.text,
         marginBottom: 8,
     },
     sessionDescription: {
         fontSize: 14,
-        color: '#6b7280',
+        color: colors.textMuted,
         marginBottom: 12,
     },
     courseTag: {
@@ -268,7 +269,7 @@ const styles = StyleSheet.create({
     },
     infoText: {
         fontSize: 14,
-        color: '#6b7280',
+        color: colors.textMuted,
         marginBottom: 4,
     },
     joinButton: {
@@ -287,6 +288,6 @@ const styles = StyleSheet.create({
     },
     emptyText: {
         fontSize: 16,
-        color: '#9ca3af',
+        color: colors.textMuted,
     },
 });

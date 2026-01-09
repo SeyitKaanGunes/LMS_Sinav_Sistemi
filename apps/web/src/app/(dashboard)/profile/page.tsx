@@ -74,11 +74,10 @@ export default function ProfilePage() {
 
       {message && (
         <div
-          className={`p-4 rounded-lg ${
-            message.type === 'success'
-              ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
-              : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
-          }`}
+          className={`p-4 rounded-lg ${message.type === 'success'
+            ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400'
+            : 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400'
+            }`}
         >
           {message.text}
         </div>
@@ -151,11 +150,10 @@ export default function ProfilePage() {
                 <button
                   key={loc}
                   onClick={() => setLocale(loc)}
-                  className={`px-3 py-1 rounded text-sm ${
-                    locale === loc
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
-                  }`}
+                  className={`px-3 py-1 rounded text-sm ${locale === loc
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                    }`}
                 >
                   {localeNames[loc]}
                 </button>
@@ -177,6 +175,32 @@ export default function ProfilePage() {
             >
               {theme === 'light' ? '🌙' : '☀️'} {theme === 'light' ? t('darkMode') : t('lightMode')}
             </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Security Settings */}
+      <div className="card">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+          🔐 Güvenlik Ayarları
+        </h2>
+
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-medium text-gray-900 dark:text-white">İki Faktörlü Doğrulama (2FA)</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                {(user as any)?.twoFactorEnabled
+                  ? '✓ Etkin - Hesabınız ekstra güvenlikle korunuyor'
+                  : 'Hesabınıza ekstra güvenlik katmanı ekleyin'}
+              </p>
+            </div>
+            <a
+              href="/profile/security"
+              className="px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700"
+            >
+              {(user as any)?.twoFactorEnabled ? 'Yönet' : 'Etkinleştir'}
+            </a>
           </div>
         </div>
       </div>
@@ -230,3 +254,4 @@ export default function ProfilePage() {
     </div>
   );
 }
+

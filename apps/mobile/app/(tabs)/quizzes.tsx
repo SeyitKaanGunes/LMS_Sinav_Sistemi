@@ -1,17 +1,23 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
   FlatList,
+  TouchableOpacity,
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { api } from '@/lib/api';
 import { useLocale } from '@/context/LocaleContext';
+import { ThemeColors, useTheme } from '@/context/ThemeContext';
 
 export default function QuizzesScreen() {
+  const router = useRouter();
   const { t, locale } = useLocale();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [attempts, setAttempts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,7 +51,7 @@ export default function QuizzesScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -65,7 +71,20 @@ export default function QuizzesScreen() {
           </View>
         }
         renderItem={({ item }) => (
-          <View style={styles.card}>
+          <TouchableOpacity
+            style={styles.card}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            onPress={() => {
+              if (item.submittedAt) {
+                router.push(`/attempt/${item.id}`);
+                return;
+              }
+              if (item.quizId) {
+                router.push(`/quiz/${item.quizId}`);
+              }
+            }}
+          >
             <View style={styles.cardHeader}>
               <Text style={styles.cardTitle}>{item.quizTitle}</Text>
               {item.submittedAt ? (
@@ -91,22 +110,23 @@ export default function QuizzesScreen() {
                 {formatDate(item.startedAt)}
               </Text>
             </View>
-          </View>
+          </TouchableOpacity>
         )}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: colors.background,
   },
   list: {
     padding: 16,
@@ -117,19 +137,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   emptyText: {
-    color: '#6b7280',
+    color: colors.textMuted,
     fontSize: 16,
   },
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.card,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -140,12 +157,12 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
+    color: colors.text,
     flex: 1,
   },
   cardSubtitle: {
     fontSize: 14,
-    color: '#6b7280',
+    color: colors.textMuted,
     marginBottom: 8,
   },
   cardMeta: {
@@ -155,7 +172,7 @@ const styles = StyleSheet.create({
   },
   metaText: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: colors.textMuted,
   },
   badge: {
     paddingHorizontal: 8,

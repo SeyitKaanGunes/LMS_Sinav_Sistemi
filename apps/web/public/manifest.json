@@ -1,43 +1,42 @@
 {
     "name": "Mini LMS - Learning Management System",
     "short_name": "Mini LMS",
-    "description": "Kapsamlı eğitim platformu - Courses, Quizzes, Live Sessions, OMR",
-    "start_url": "/dashboard",
+    "description": "Modern Learning Management System",
+    "start_url": "/",
     "display": "standalone",
-    "orientation": "portrait",
     "background_color": "#ffffff",
     "theme_color": "#3b82f6",
-    "scope": "/",
+    "orientation": "portrait-primary",
     "icons": [
         {
             "src": "/icons/icon-72x72.png",
             "sizes": "72x72",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-96x96.png",
             "sizes": "96x96",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-128x128.png",
             "sizes": "128x128",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-144x144.png",
             "sizes": "144x144",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-152x152.png",
             "sizes": "152x152",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-192x192.png",
@@ -49,7 +48,7 @@
             "src": "/icons/icon-384x384.png",
             "sizes": "384x384",
             "type": "image/png",
-            "purpose": "any"
+            "purpose": "any maskable"
         },
         {
             "src": "/icons/icon-512x512.png",
@@ -58,48 +57,15 @@
             "purpose": "any maskable"
         }
     ],
-    "shortcuts": [
-        {
-            "name": "Courses",
-            "short_name": "Courses",
-            "description": "Browse available courses",
-            "url": "/courses",
-            "icons": [
-                {
-                    "src": "/icons/courses-shortcut.png",
-                    "sizes": "96x96"
-                }
-            ]
-        },
-        {
-            "name": "Live Sessions",
-            "short_name": "Live",
-            "description": "Join live classes",
-            "url": "/live-sessions",
-            "icons": [
-                {
-                    "src": "/icons/live-shortcut.png",
-                    "sizes": "96x96"
-                }
-            ]
-        },
-        {
-            "name": "My Quizzes",
-            "short_name": "Quizzes",
-            "description": "View your quizzes",
-            "url": "/my-quizzes",
-            "icons": [
-                {
-                    "src": "/icons/quiz-shortcut.png",
-                    "sizes": "96x96"
-                }
-            ]
-        }
-    ],
     "categories": [
         "education",
-        "learning"
+        "productivity"
     ],
-    "lang": "tr",
-    "dir": "ltr"
+    "screenshots": [
+        {
+            "src": "/screenshots/home.png",
+            "sizes": "1280x720",
+            "type": "image/png"
+        }
+    ]
 }

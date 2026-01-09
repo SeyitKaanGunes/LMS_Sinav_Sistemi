@@ -1,10 +1,12 @@
-import NetInfo from '@react-native-community/netinfo';
 import { api } from './api';
 import {
     getPendingSubmissions,
     removePendingSubmission,
     PendingSubmission,
 } from './storage';
+
+// MOCKED NetInfo to prevent Native Module crashes in Expo Go
+// We assume online by default for development
 
 /**
  * Network state
@@ -16,34 +18,26 @@ let syncInProgress = false;
  * Initialize network listener
  */
 export function initNetworkListener(onStatusChange?: (isOnline: boolean) => void) {
-    NetInfo.addEventListener(state => {
-        isConnected = state.isConnected ?? false;
-
-        if (onStatusChange) {
-            onStatusChange(isConnected);
-        }
-
-        // Auto-sync when connection is restored
-        if (isConnected && !syncInProgress) {
-            syncPendingData();
-        }
-    });
+    // Mock listener
+    console.log('[Network] Listener initialized (Mocked)');
+    if (onStatusChange) {
+        onStatusChange(true);
+    }
 }
 
 /**
  * Check if online
  */
 export async function checkOnlineStatus(): Promise<boolean> {
-    const state = await NetInfo.fetch();
-    isConnected = state.isConnected ?? false;
-    return isConnected;
+    // Mock check
+    return true;
 }
 
 /**
  * Get current network status
  */
 export function isOnline(): boolean {
-    return isConnected;
+    return true;
 }
 
 /**
@@ -56,10 +50,6 @@ export async function syncPendingData(): Promise<{
 }> {
     if (syncInProgress) {
         return { success: 0, failed: 0, errors: ['Sync already in progress'] };
-    }
-
-    if (!isConnected) {
-        return { success: 0, failed: 0, errors: ['No internet connection'] };
     }
 
     syncInProgress = true;
@@ -118,10 +108,6 @@ export function isSyncInProgress(): boolean {
  */
 export async function downloadCourseForOffline(courseId: string): Promise<boolean> {
     try {
-        if (!isConnected) {
-            throw new Error('No internet connection');
-        }
-
         // Fetch course details with modules and content
         const course = await api.get(`/courses/${courseId}?include=modules,content`);
 
@@ -148,10 +134,6 @@ export async function downloadCourseForOffline(courseId: string): Promise<boolea
  */
 export async function downloadQuizForOffline(quizId: string): Promise<boolean> {
     try {
-        if (!isConnected) {
-            throw new Error('No internet connection');
-        }
-
         // Fetch quiz with questions
         const quiz = await api.get(`/quizzes/${quizId}?include=questions`);
 

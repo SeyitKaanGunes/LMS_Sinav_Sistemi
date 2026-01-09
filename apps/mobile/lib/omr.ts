@@ -66,82 +66,40 @@ export interface MarkerConfig {
   bottomRight: { x: number; y: number; size: number };
 }
 
-// Default configuration for a standard answer sheet
+// Default configuration for Turkish 52-question OMR form (single column, 5 options)
 export const DEFAULT_CONFIG: OMRConfig = {
-  rows: 20,
-  cols: 4,
-  bubbleWidth: 30,
-  bubbleHeight: 20,
-  fillThreshold: 0.4,
-  rowSpacing: 35,
-  colSpacing: 40,
-  startX: 100,
-  startY: 150,
+  rows: 52,
+  cols: 5,
+  bubbleWidth: 20,
+  bubbleHeight: 14,
+  fillThreshold: 0.55,
+  rowSpacing: 22,
+  colSpacing: 20,
+  startX: 296,  // ~37% of 800px width
+  startY: 52,   // ~6.5% of 800px height
 };
 
-// Standard form templates
+// Single fixed form template for Turkish 52-question OMR
 export const FORM_TEMPLATES: FormTemplate[] = [
   {
-    id: 'standard-20',
-    name: '20 Soruluk Standart Form',
+    id: 'turkish-52q',
+    name: '52 Soruluk Optik Form',
     config: {
-      rows: 20,
-      cols: 4,
-      bubbleWidth: 30,
-      bubbleHeight: 20,
-      fillThreshold: 0.4,
-      rowSpacing: 35,
-      colSpacing: 40,
-      startX: 100,
-      startY: 150,
-    },
-    markers: {
-      topLeft: { x: 20, y: 20, size: 30 },
-      topRight: { x: 570, y: 20, size: 30 },
-      bottomLeft: { x: 20, y: 800, size: 30 },
-      bottomRight: { x: 570, y: 800, size: 30 },
-    },
-  },
-  {
-    id: 'standard-50',
-    name: '50 Soruluk Standart Form',
-    config: {
-      rows: 50,
+      rows: 52,
       cols: 5,
-      bubbleWidth: 25,
-      bubbleHeight: 18,
-      fillThreshold: 0.4,
-      rowSpacing: 28,
-      colSpacing: 35,
-      startX: 80,
-      startY: 120,
+      bubbleWidth: 20,
+      bubbleHeight: 14,
+      fillThreshold: 0.55,
+      rowSpacing: 22,
+      colSpacing: 20,
+      startX: 296,
+      startY: 52,
     },
     markers: {
       topLeft: { x: 20, y: 20, size: 25 },
-      topRight: { x: 580, y: 20, size: 25 },
-      bottomLeft: { x: 20, y: 1400, size: 25 },
-      bottomRight: { x: 580, y: 1400, size: 25 },
-    },
-  },
-  {
-    id: 'standard-100',
-    name: '100 Soruluk Standart Form',
-    config: {
-      rows: 100,
-      cols: 5,
-      bubbleWidth: 22,
-      bubbleHeight: 16,
-      fillThreshold: 0.4,
-      rowSpacing: 24,
-      colSpacing: 32,
-      startX: 70,
-      startY: 100,
-    },
-    markers: {
-      topLeft: { x: 15, y: 15, size: 22 },
-      topRight: { x: 585, y: 15, size: 22 },
-      bottomLeft: { x: 15, y: 2400, size: 22 },
-      bottomRight: { x: 585, y: 2400, size: 22 },
+      topRight: { x: 780, y: 20, size: 25 },
+      bottomLeft: { x: 20, y: 1110, size: 25 },
+      bottomRight: { x: 780, y: 1110, size: 25 },
     },
   },
 ];

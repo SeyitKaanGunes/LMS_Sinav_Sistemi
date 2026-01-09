@@ -235,9 +235,9 @@ router.get(
       <responseDeclaration identifier="RESPONSE" cardinality="${q.type === 'MULTI_CHOICE' ? 'multiple' : 'single'}" baseType="identifier">
         <correctResponse>
           ${Array.isArray(answer)
-            ? answer.map((a: number) => `<value>choice_${a}</value>`).join('\n          ')
-            : `<value>choice_${answer}</value>`
-          }
+              ? answer.map((a: number) => `<value>choice_${a}</value>`).join('\n          ')
+              : `<value>choice_${answer}</value>`
+            }
         </correctResponse>
       </responseDeclaration>
     </assessmentItem>`;
@@ -263,15 +263,84 @@ router.get(
   }
 );
 
-// POST /api/integrations/qti/import - Import QTI (placeholder)
+// POST /api/integrations/qti/import - Import QTI
 router.post(
   '/qti/import',
   authenticate,
   async (req: Request, res: Response, next: NextFunction) => {
-    res.status(501).json({
-      status: 'not_implemented',
-      message: 'QTI import is planned for future release. Please use manual question entry or Question Bank.',
-    });
+    try {
+      const { userId, role } = req.user!;
+      const { xml, moduleId, quizTitle } = req.body;
+
+      if (!['SUPER_ADMIN', 'ADMIN', 'INSTRUCTOR'].includes(role)) {
+        throw new AppError(403, 'Access denied');
+      }
+
+      if (!xml) {
+        throw new AppError(400, 'QTI XML is required');
+      }
+
+      if (!moduleId) {
+        throw new AppError(400, 'Module ID is required');
+      }
+
+      // Verify module exists and user has access
+      const module = await prisma.module.findUnique({
+        where: { id: moduleId },
+        include: { course: { select: { ownerId: true } } },
+      });
+
+      if (!module) {
+        throw new AppError(404, 'Module not found');
+      }
+
+      const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(role);
+      if (!isAdmin && module.course.ownerId !== userId) {
+        throw new AppError(403, 'Not authorized for this module');
+      }
+
+      // Parse QTI
+      const { QTIParser } = await import('../lib/qti-parser');
+      const parser = new QTIParser();
+      const qtiData = parser.parseQTI(xml);
+
+      // Create quiz with questions
+      const quiz = await prisma.quiz.create({
+        data: {
+          moduleId,
+          title: quizTitle || qtiData.title || 'Imported Quiz',
+          questions: {
+            create: qtiData.questions.map((q: any, index: number) => ({
+              type: q.type,
+              prompt: q.prompt,
+              points: q.points || 1,
+              order: index,
+              optionsJson: q.options ? JSON.stringify(q.options) : null,
+              answerJson: JSON.stringify(q.answer),
+              pairsJson: q.pairs ? JSON.stringify(q.pairs) : null,
+              itemsJson: q.items ? JSON.stringify(q.items) : null,
+              correctOrderJson: q.correctOrder ? JSON.stringify(q.correctOrder) : null,
+            })),
+          },
+        },
+        include: {
+          questions: true,
+        },
+      });
+
+      await logAudit('QTI_IMPORTED', userId, {
+        quizId: quiz.id,
+        questionCount: qtiData.questions.length,
+      });
+
+      res.status(201).json({
+        status: 'success',
+        quiz,
+        importedQuestions: qtiData.questions.length,
+      });
+    } catch (error) {
+      next(error);
+    }
   }
 );
 

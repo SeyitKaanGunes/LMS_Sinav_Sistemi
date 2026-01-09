@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { useLocale } from '@/context/LocaleContext';
 import OMRScanner from '@/components/OMRScanner';
+import OMRFileUpload from '@/components/OMRFileUpload';
 import OMRResults from '@/components/OMRResults';
 import {
   OMRResult,
@@ -18,7 +19,7 @@ import {
   FORM_TEMPLATES,
 } from '@/lib/omr';
 
-type ScreenState = 'menu' | 'scanning' | 'results' | 'history';
+type ScreenState = 'menu' | 'scanning' | 'scanning-gallery' | 'results' | 'history';
 
 interface ScanHistory {
   id: string;
@@ -137,9 +138,20 @@ export default function OMRScreen() {
   if (screenState === 'scanning') {
     return (
       <OMRScanner
+        mode="camera"
         onScanComplete={handleScanComplete}
         onCancel={handleCancel}
         template={selectedTemplate}
+      />
+    );
+  }
+
+  // File upload mode
+  if (screenState === 'scanning-gallery') {
+    return (
+      <OMRFileUpload
+        onComplete={handleScanComplete}
+        onCancel={handleCancel}
       />
     );
   }
@@ -193,47 +205,51 @@ export default function OMRScreen() {
               }}
             >
               <Text style={styles.actionIcon}>📷</Text>
-              <Text style={styles.actionTitle}>Tekli Tarama</Text>
-              <Text style={styles.actionDesc}>Bir form tara</Text>
+              <Text style={styles.actionTitle}>Kamera</Text>
+              <Text style={styles.actionDesc}>Kamera ile tara</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.actionCard}
               onPress={() => {
-                setBatchMode(true);
-                setScreenState('scanning');
+                setBatchMode(false);
+                setScreenState('scanning-gallery');
               }}
             >
-              <Text style={styles.actionIcon}>📚</Text>
-              <Text style={styles.actionTitle}>Toplu Tarama</Text>
-              <Text style={styles.actionDesc}>Çoklu form tara</Text>
+              <Text style={styles.actionIcon}>🖼️</Text>
+              <Text style={styles.actionTitle}>Dosya Yükle</Text>
+              <Text style={styles.actionDesc}>Galeriden seç</Text>
             </TouchableOpacity>
           </View>
+
+          {/* Batch Mode Button */}
+          <TouchableOpacity
+            style={styles.batchButton}
+            onPress={() => {
+              setBatchMode(true);
+              setScreenState('scanning');
+            }}
+          >
+            <Text style={styles.batchButtonIcon}>📚</Text>
+            <View style={styles.batchButtonText}>
+              <Text style={styles.batchButtonTitle}>Toplu Tarama</Text>
+              <Text style={styles.batchButtonDesc}>Birden fazla form tara</Text>
+            </View>
+          </TouchableOpacity>
         </View>
 
-        {/* Template Selection */}
+        {/* Form Info (Fixed Template) */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Form Şablonu</Text>
-          {FORM_TEMPLATES.map((template) => (
-            <TouchableOpacity
-              key={template.id}
-              style={[
-                styles.templateCard,
-                selectedTemplate.id === template.id && styles.templateCardSelected,
-              ]}
-              onPress={() => setSelectedTemplate(template)}
-            >
-              <View style={styles.templateInfo}>
-                <Text style={styles.templateName}>{template.name}</Text>
-                <Text style={styles.templateDesc}>
-                  {template.config.rows} soru × {template.config.cols} seçenek
-                </Text>
-              </View>
-              {selectedTemplate.id === template.id && (
-                <Text style={styles.templateCheck}>✓</Text>
-              )}
-            </TouchableOpacity>
-          ))}
+          <Text style={styles.sectionTitle}>Form Bilgisi</Text>
+          <View style={[styles.templateCard, styles.templateCardSelected]}>
+            <View style={styles.templateInfo}>
+              <Text style={styles.templateName}>52 Soruluk Optik Form</Text>
+              <Text style={styles.templateDesc}>
+                Tek sütun × 5 şık (A-B-C-D-E)
+              </Text>
+            </View>
+            <Text style={styles.templateCheck}>✓</Text>
+          </View>
         </View>
 
         {/* Recent Scans */}
@@ -408,6 +424,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6B7280',
     marginTop: 4,
+  },
+  batchButton: {
+    backgroundColor: '#fff',
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  batchButtonIcon: {
+    fontSize: 28,
+    marginRight: 12,
+  },
+  batchButtonText: {
+    flex: 1,
+  },
+  batchButtonTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#1F2937',
+  },
+  batchButtonDesc: {
+    fontSize: 12,
+    color: '#6B7280',
+    marginTop: 2,
   },
   templateCard: {
     backgroundColor: '#fff',

@@ -62,7 +62,7 @@ export function validateMatchingQuestion(data: MatchingPairs): {
  */
 export function gradeMatchingAnswer(
     correctPairs: Array<{ itemId: string; matchId: string }>,
-    userAns wer: MatchingAnswer,
+    userAnswer: MatchingAnswer,
     maxPoints: number
 ): { score: number; isCorrect: boolean; feedback?: string } {
     if (!userAnswer.pairs || userAnswer.pairs.length === 0) {

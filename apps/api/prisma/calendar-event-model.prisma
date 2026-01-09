@@ -1,0 +1,20 @@
+model CalendarEvent {
+  id              String   @id @default(uuid())
+  userId          String   @map("user_id")
+  eventType       String   @map("event_type") // QUIZ_DEADLINE, LIVE_SESSION
+  entityId        String   @map("entity_id") // Quiz ID or Meeting ID
+  googleEventId   String?  @map("google_event_id")
+  title           String
+  description     String?  @db.Text
+  startTime       DateTime @map("start_time")
+  endTime         DateTime @map("end_time")
+  location        String?
+  reminderMinutes Int?     @map("reminder_minutes")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("calendar_events")
+}

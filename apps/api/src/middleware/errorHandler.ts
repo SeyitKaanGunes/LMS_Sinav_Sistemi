@@ -35,7 +35,10 @@ export function errorHandler(
     return;
   }
 
+  const isDev = process.env.NODE_ENV === 'development';
+
   res.status(500).json({
-    error: 'Internal server error',
+    error: isDev ? err.message : 'Internal server error',
+    stack: isDev ? err.stack : undefined,
   });
 }

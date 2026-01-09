@@ -41,6 +41,10 @@ export const translations: Record<Locale, Record<string, string>> = {
     emailNotVerified: 'Lütfen e-posta adresinizi doğrulayın',
     resendVerification: 'Doğrulama mailini tekrar gönder',
     resendSuccess: 'Doğrulama maili gönderildi',
+    verifyEmailTitle: 'E-posta Doğrulama',
+    verifyEmailSuccess: 'E-posta adresiniz başarıyla doğrulandı!',
+    verifyEmailError: 'Doğrulama başarısız. Link geçersiz veya süresi dolmuş olabilir.',
+    verifyEmailLoading: 'E-posta doğrulanıyor...',
 
     // Navigation / Tabs
     courses: 'Dersler',
@@ -71,6 +75,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Content
     video: 'Video',
     pdf: 'PDF',
+    scorm: 'SCORM',
 
     // Quiz
     quiz: 'Quiz',
@@ -81,6 +86,18 @@ export const translations: Record<Locale, Record<string, string>> = {
     points: 'puan',
     quizCompleted: 'Quiz Tamamlandı!',
     backToCourse: 'Derse Dön',
+    viewResults: 'Sonuçları İncele',
+    continueQuiz: 'Devam Et',
+    retakeQuiz: 'Quiz\'i Tekrar Çöz',
+    questionReview: 'Soru İncelemesi',
+    yourAnswer: 'Senin cevabın',
+    correctAnswerLabel: 'Doğru cevap',
+    correct: 'Doğru',
+    partial: 'Kısmi',
+    incorrect: 'Yanlış',
+    attemptNotCompleted: 'Bu deneme henüz tamamlanmadı.',
+    attemptNoAnswers: 'Bu deneme için detaylı cevap bulunamadı.',
+    percentage: 'Yüzde',
     quizStartError: 'Quiz başlatılamadı',
     quizSubmitError: 'Gönderilemedi',
     sebRequired: 'Bu quiz için Safe Exam Browser gereklidir',
@@ -107,6 +124,39 @@ export const translations: Record<Locale, Record<string, string>> = {
     noAttempts: 'Henüz quiz denemesi yok',
     completed: 'Tamamlandı',
     inProgress: 'Devam ediyor',
+
+    // Dashboard
+    dashboard: 'Ana Sayfa',
+    welcome: 'Hoş Geldin',
+    totalCourses: 'Toplam Ders',
+    completedQuizzes: 'Tamamlanan Quiz',
+    averageScore: 'Ortalama Puan',
+    upcomingQuizzes: 'Yaklaşan Quizler',
+    noUpcomingQuizzes: 'Yaklaşan quiz yok',
+    recentActivity: 'Son Aktiviteler',
+    noActivity: 'Henüz aktivite yok',
+    dueDate: 'Bitiş',
+    viewAll: 'Tümünü Gör',
+    today: 'Bugün',
+    tomorrow: 'Yarın',
+    thisWeek: 'Bu Hafta',
+
+    // Calendar
+    calendar: 'Takvim',
+    noEvents: 'Bu tarihte etkinlik yok',
+    quizDeadline: 'Quiz Son Tarih',
+    liveSession: 'Canlı Oturum',
+
+    // Settings
+    settings: 'Ayarlar',
+    notifications: 'Bildirimler',
+    darkMode: 'Karanlık Mod',
+    about: 'Hakkında',
+    pushNotifications: 'Push Bildirimleri',
+    emailNotifications: 'E-posta Bildirimleri',
+
+    // OMR
+    omrScanner: 'Optik Okuyucu',
   },
   en: {
     // Common
@@ -144,6 +194,10 @@ export const translations: Record<Locale, Record<string, string>> = {
     emailNotVerified: 'Please verify your email address',
     resendVerification: 'Resend verification email',
     resendSuccess: 'Verification email sent',
+    verifyEmailTitle: 'Email Verification',
+    verifyEmailSuccess: 'Your email has been verified successfully!',
+    verifyEmailError: 'Verification failed. The link may be invalid or expired.',
+    verifyEmailLoading: 'Verifying email...',
 
     // Navigation / Tabs
     courses: 'Courses',
@@ -174,6 +228,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Content
     video: 'Video',
     pdf: 'PDF',
+    scorm: 'SCORM',
 
     // Quiz
     quiz: 'Quiz',
@@ -184,6 +239,18 @@ export const translations: Record<Locale, Record<string, string>> = {
     points: 'points',
     quizCompleted: 'Quiz Completed!',
     backToCourse: 'Back to Course',
+    viewResults: 'View Results',
+    continueQuiz: 'Continue',
+    retakeQuiz: 'Retake Quiz',
+    questionReview: 'Question Review',
+    yourAnswer: 'Your answer',
+    correctAnswerLabel: 'Correct answer',
+    correct: 'Correct',
+    partial: 'Partial',
+    incorrect: 'Incorrect',
+    attemptNotCompleted: 'This attempt is not completed yet.',
+    attemptNoAnswers: 'No detailed answers found for this attempt.',
+    percentage: 'Percentage',
     quizStartError: 'Failed to start quiz',
     quizSubmitError: 'Failed to submit',
     sebRequired: 'Safe Exam Browser is required for this quiz',
@@ -210,6 +277,39 @@ export const translations: Record<Locale, Record<string, string>> = {
     noAttempts: 'No quiz attempts yet',
     completed: 'Completed',
     inProgress: 'In Progress',
+
+    // Dashboard
+    dashboard: 'Dashboard',
+    welcome: 'Welcome',
+    totalCourses: 'Total Courses',
+    completedQuizzes: 'Completed Quizzes',
+    averageScore: 'Average Score',
+    upcomingQuizzes: 'Upcoming Quizzes',
+    noUpcomingQuizzes: 'No upcoming quizzes',
+    recentActivity: 'Recent Activity',
+    noActivity: 'No activity yet',
+    dueDate: 'Due',
+    viewAll: 'View All',
+    today: 'Today',
+    tomorrow: 'Tomorrow',
+    thisWeek: 'This Week',
+
+    // Calendar
+    calendar: 'Calendar',
+    noEvents: 'No events on this date',
+    quizDeadline: 'Quiz Deadline',
+    liveSession: 'Live Session',
+
+    // Settings
+    settings: 'Settings',
+    notifications: 'Notifications',
+    darkMode: 'Dark Mode',
+    about: 'About',
+    pushNotifications: 'Push Notifications',
+    emailNotifications: 'Email Notifications',
+
+    // OMR
+    omrScanner: 'OMR Scanner',
   },
   de: {
     // Common
@@ -234,6 +334,10 @@ export const translations: Record<Locale, Record<string, string>> = {
     emailRequired: 'E-Mail und Passwort erforderlich',
     logoutConfirm: 'Möchten Sie sich wirklich abmelden?',
     demoAccounts: 'Demo-Konten:',
+    verifyEmailTitle: 'E-Mail-Verifizierung',
+    verifyEmailSuccess: 'Ihre E-Mail wurde erfolgreich verifiziert!',
+    verifyEmailError: 'Verifizierung fehlgeschlagen. Der Link ist möglicherweise ungültig oder abgelaufen.',
+    verifyEmailLoading: 'E-Mail wird verifiziert...',
 
     // Navigation / Tabs
     courses: 'Kurse',
@@ -264,6 +368,7 @@ export const translations: Record<Locale, Record<string, string>> = {
     // Content
     video: 'Video',
     pdf: 'PDF',
+    scorm: 'SCORM',
 
     // Quiz
     quiz: 'Quiz',
@@ -274,6 +379,18 @@ export const translations: Record<Locale, Record<string, string>> = {
     points: 'Punkte',
     quizCompleted: 'Quiz abgeschlossen!',
     backToCourse: 'Zurück zum Kurs',
+    viewResults: 'Ergebnisse anzeigen',
+    continueQuiz: 'Fortsetzen',
+    retakeQuiz: 'Quiz erneut starten',
+    questionReview: 'Fragenübersicht',
+    yourAnswer: 'Deine Antwort',
+    correctAnswerLabel: 'Richtige Antwort',
+    correct: 'Richtig',
+    partial: 'Teilweise',
+    incorrect: 'Falsch',
+    attemptNotCompleted: 'Dieser Versuch ist noch nicht abgeschlossen.',
+    attemptNoAnswers: 'Keine detaillierten Antworten für diesen Versuch gefunden.',
+    percentage: 'Prozent',
     quizStartError: 'Quiz konnte nicht gestartet werden',
     quizSubmitError: 'Senden fehlgeschlagen',
     sebRequired: 'Safe Exam Browser ist für dieses Quiz erforderlich',
@@ -300,6 +417,39 @@ export const translations: Record<Locale, Record<string, string>> = {
     noAttempts: 'Noch keine Quiz-Versuche',
     completed: 'Abgeschlossen',
     inProgress: 'In Bearbeitung',
+
+    // Dashboard
+    dashboard: 'Startseite',
+    welcome: 'Willkommen',
+    totalCourses: 'Kurse gesamt',
+    completedQuizzes: 'Abgeschlossene Quiz',
+    averageScore: 'Durchschnittsnote',
+    upcomingQuizzes: 'Bevorstehende Quiz',
+    noUpcomingQuizzes: 'Keine bevorstehenden Quiz',
+    recentActivity: 'Letzte Aktivitäten',
+    noActivity: 'Noch keine Aktivitäten',
+    dueDate: 'Fällig',
+    viewAll: 'Alle anzeigen',
+    today: 'Heute',
+    tomorrow: 'Morgen',
+    thisWeek: 'Diese Woche',
+
+    // Calendar
+    calendar: 'Kalender',
+    noEvents: 'Keine Ereignisse an diesem Tag',
+    quizDeadline: 'Quiz-Deadline',
+    liveSession: 'Live-Sitzung',
+
+    // Settings
+    settings: 'Einstellungen',
+    notifications: 'Benachrichtigungen',
+    darkMode: 'Dunkelmodus',
+    about: 'Über',
+    pushNotifications: 'Push-Benachrichtigungen',
+    emailNotifications: 'E-Mail-Benachrichtigungen',
+
+    // OMR
+    omrScanner: 'Optischer Leser',
   },
 };
 

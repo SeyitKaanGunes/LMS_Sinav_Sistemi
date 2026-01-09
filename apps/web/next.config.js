@@ -1,123 +1,80 @@
 const withPWA = require('next-pwa')({
   dest: 'public',
-  disable: false, // Always enabled (for testing PWA features)
   register: true,
   skipWaiting: true,
+  disable: process.env.NODE_ENV === 'development',
   runtimeCaching: [
-    // API calls - Network First with fallback
     {
-      urlPattern: /^http:\/\/localhost:4000\/api\/.*/i,
-      handler: 'NetworkFirst',
-      options: {
-        cacheName: 'api-cache',
-        expiration: {
-          maxEntries: 50,
-          maxAgeSeconds: 5 * 60, // 5 minutes
-        },
-        networkTimeoutSeconds: 10,
-      },
-    },
-    // Static assets - Cache First
-    {
-      urlPattern: /\.(?:js|css|woff|woff2|ttf|otf)$/i,
+      urlPattern: /^https:\/\/fonts\.(?:googleapis|gstatic)\.com\/.*/i,
       handler: 'CacheFirst',
       options: {
-        cacheName: 'static-assets',
+        cacheName: 'google-fonts',
         expiration: {
-          maxEntries: 100,
-          maxAgeSeconds: 30 * 24 * 60 * 60, // 30 days
-        },
-      },
+          maxEntries: 4,
+          maxAgeSeconds: 365 * 24 * 60 * 60 // 1 year
+        }
+      }
     },
-    // Images - Cache First with size limit
     {
-      urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp|ico)$/i,
+      urlPattern: /^https:\/\/cdn\.jsdelivr\.net\/.*/i,
+      handler: 'CacheFirst',
+      options: {
+        cacheName: 'jsdelivr-cdn',
+        expiration: {
+          maxEntries: 10,
+          maxAgeSeconds: 30 * 24 * 60 * 60 // 30 days
+        }
+      }
+    },
+    {
+      urlPattern: /\.(?:png|jpg|jpeg|svg|gif|webp)$/i,
       handler: 'CacheFirst',
       options: {
         cacheName: 'images',
         expiration: {
           maxEntries: 60,
-          maxAgeSeconds: 7 * 24 * 60 * 60, // 7 days
-        },
-      },
+          maxAgeSeconds: 30 * 24 * 60 * 60 // 30 days
+        }
+      }
     },
-    // Pages - Network First
     {
-      urlPattern: /^https?:\/\/localhost:3000\/.*/i,
+      urlPattern: /^https:\/\/.*\/api\/.*/i,
       handler: 'NetworkFirst',
       options: {
-        cacheName: 'pages',
+        cacheName: 'api-cache',
+        networkTimeoutSeconds: 10,
         expiration: {
           maxEntries: 50,
-        },
-      },
-    },
-  ],
+          maxAgeSeconds: 5 * 60 // 5 minutes
+        }
+      }
+    }
+  ]
 });
-
-// CSP Configuration
-const ContentSecurityPolicy = `
-  default-src 'self';
-  script-src 'self' 'unsafe-inline' 'unsafe-eval';
-  style-src 'self' 'unsafe-inline';
-  img-src 'self' data: https: blob:;
-  font-src 'self' data:;
-  connect-src 'self' http://localhost:4000 http://127.0.0.1:4000 https:;
-  frame-src 'self' https://meet.jit.si https://www.youtube.com https://youtube.com https://www.youtube-nocookie.com;
-  media-src 'self' https:;
-  object-src 'none';
-  base-uri 'self';
-  form-action 'self';
-  frame-ancestors 'self';
-`.replace(/\s{2,}/g, ' ').trim();
-
-const securityHeaders = [
-  {
-    key: 'Content-Security-Policy',
-    value: ContentSecurityPolicy,
-  },
-  {
-    key: 'X-Content-Type-Options',
-    value: 'nosniff',
-  },
-  {
-    key: 'X-Frame-Options',
-    value: 'SAMEORIGIN',
-  },
-  {
-    key: 'X-XSS-Protection',
-    value: '1; mode=block',
-  },
-  {
-    key: 'Referrer-Policy',
-    value: 'strict-origin-when-cross-origin',
-  },
-  {
-    key: 'Permissions-Policy',
-    value: 'camera=(), microphone=(), geolocation=()',
-  },
-];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  async headers() {
-    return [
-      {
-        source: '/:path*',
-        headers: securityHeaders,
-      },
-    ];
+  swcMinify: true,
+  images: {
+    domains: ['localhost', 'cdn.example.com'],
   },
   async rewrites() {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+    const apiBase = apiUrl.replace(/\/api\/?$/, '');
+
     return [
-      // Proxy API requests to backend server
       {
-        source: '/api/:path*',
-        destination: 'http://localhost:4000/api/:path*',
+        source: '/scorm-content/:path*',
+        destination: `${apiBase}/scorm/:path*`,
+      },
+      {
+        source: '/h5p-content/:path*',
+        destination: `${apiBase}/h5p/:path*`,
       },
     ];
   },
+  // ... rest of your existing config
 };
 
 module.exports = withPWA(nextConfig);

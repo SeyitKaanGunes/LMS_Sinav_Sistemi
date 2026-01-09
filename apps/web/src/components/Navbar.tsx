@@ -63,8 +63,20 @@ export default function Navbar() {
               >
                 🎥 Live Sessions
               </Link>
+              <Link
+                href="/calendar"
+                className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+              >
+                📅 Takvim
+              </Link>
               {!isStudent && (
                 <>
+                  <Link
+                    href="/h5p"
+                    className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    🧩 H5P
+                  </Link>
                   <Link
                     href="/omr"
                     className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
@@ -80,12 +92,20 @@ export default function Navbar() {
                 </>
               )}
               {isStudent && (
-                <Link
-                  href="/my-quizzes"
-                  className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
-                >
-                  {t('myQuizzes')}
-                </Link>
+                <>
+                  <Link
+                    href="/my-quizzes"
+                    className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    {t('myQuizzes')}
+                  </Link>
+                  <Link
+                    href="/quizzes/history"
+                    className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    📊 Geçmişim
+                  </Link>
+                </>
               )}
               {isAdmin && (
                 <>
@@ -100,6 +120,12 @@ export default function Navbar() {
                     className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
                   >
                     {t('auditLogs')}
+                  </Link>
+                  <Link
+                    href="/settings/security"
+                    className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+                  >
+                    ⚙️ Ayarlar
                   </Link>
                 </>
               )}

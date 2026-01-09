@@ -1,14 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { logAudit } from '../lib/audit';
 import { AppError } from '../middleware/errorHandler';
 import { authenticate } from '../middleware/auth';
+import { extractSCORMPackage, parseSCORMPackage } from '../lib/scorm-parser';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
-import { createReadStream } from 'fs';
-import { Extract } from 'unzipper';
-import { parseStringPromise } from 'xml2js';
 
 const router = Router();
 
@@ -38,41 +37,6 @@ const upload = multer({
     }
   },
 });
-
-// Helper: Parse imsmanifest.xml
-async function parseManifest(manifestPath: string): Promise<{ title: string; launchPath: string } | null> {
-  try {
-    const content = fs.readFileSync(manifestPath, 'utf-8');
-    const result = await parseStringPromise(content);
-
-    // Try to extract title
-    let title = 'SCORM Package';
-    if (result.manifest?.organizations?.[0]?.organization?.[0]?.title?.[0]) {
-      title = result.manifest.organizations[0].organization[0].title[0];
-    }
-
-    // Try to find launch resource
-    let launchPath = 'index.html';
-    const resources = result.manifest?.resources?.[0]?.resource;
-    if (resources && resources.length > 0) {
-      // Find SCO resource
-      const scoResource = resources.find((r: any) =>
-        r.$?.['adlcp:scormtype']?.toLowerCase() === 'sco' ||
-        r.$?.['adlcp:scormType']?.toLowerCase() === 'sco' ||
-        r.$?.type?.includes('sco')
-      ) || resources[0];
-
-      if (scoResource?.$?.href) {
-        launchPath = scoResource.$.href;
-      }
-    }
-
-    return { title, launchPath };
-  } catch (error) {
-    console.error('[SCORM] Manifest parse error:', error);
-    return null;
-  }
-}
 
 // POST /api/scorm/upload - Upload SCORM package
 router.post(
@@ -113,63 +77,117 @@ router.post(
         throw new AppError(403, 'Access denied');
       }
 
-      // Create package directory
-      const packageId = Date.now().toString(36) + Math.random().toString(36).substr(2);
-      const packageDir = path.join(__dirname, '../../storage/scorm', packageId);
+      // Parse manifest first (validates SCORM package structure).
+      let manifest;
+      try {
+        manifest = await parseSCORMPackage(req.file.path);
+      } catch (err) {
+        fs.unlinkSync(req.file.path);
+        const message = err instanceof Error ? err.message : 'Invalid SCORM package';
+        throw new AppError(400, message);
+      }
 
-      // Extract ZIP
-      await new Promise<void>((resolve, reject) => {
-        createReadStream(req.file!.path)
-          .pipe(Extract({ path: packageDir }))
-          .on('close', resolve)
-          .on('error', reject);
-      });
+      // Extract to persistent storage directory.
+      const storageKey = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const packageDir = path.join(__dirname, '../../storage/scorm', storageKey);
 
-      // Clean up temp file
-      fs.unlinkSync(req.file.path);
-
-      // Parse manifest
-      const manifestPath = path.join(packageDir, 'imsmanifest.xml');
-      let title = customTitle || 'SCORM Package';
-      let launchPath = 'index.html';
-      let version: string | null = null;
-
-      if (fs.existsSync(manifestPath)) {
-        const parsed = await parseManifest(manifestPath);
-        if (parsed) {
-          title = customTitle || parsed.title;
-          launchPath = parsed.launchPath;
-        }
-
-        // Detect version
-        const content = fs.readFileSync(manifestPath, 'utf-8');
-        if (content.includes('adlcp:scormType') || content.includes('2004')) {
-          version = 'SCORM 2004';
-        } else {
-          version = 'SCORM 1.2';
+      try {
+        await extractSCORMPackage(req.file.path, packageDir);
+      } catch (err) {
+        fs.unlinkSync(req.file.path);
+        throw new AppError(500, 'Failed to extract SCORM package');
+      } finally {
+        // Clean up temp file (best-effort).
+        if (fs.existsSync(req.file.path)) {
+          try {
+            fs.unlinkSync(req.file.path);
+          } catch {
+            // ignore
+          }
         }
       }
 
-      // Save to database
-      const scormPackage = await prisma.sCORMPackage.create({
-        data: {
+      // Save to database (keep list responses lightweight via selects elsewhere).
+      try {
+        const scormPackage = await prisma.sCORMPackage.create({
+          data: {
+            courseId,
+            title: customTitle || manifest.title,
+            description: manifest.description,
+            version: manifest.version,
+            identifier: manifest.identifier,
+            packagePath: storageKey,
+            manifestXml: manifest.manifestXml,
+            launchUrl: manifest.launchUrl,
+            metadata: manifest.metadata,
+            uploadedById: userId,
+          },
+        });
+
+        await logAudit('SCORM_UPLOADED', userId, {
+          packageId: scormPackage.id,
           courseId,
-          title,
-          basePath: `/scorm/${packageId}`,
-          launchPath,
-          version,
+          title: scormPackage.title,
+        });
+
+        res.status(201).json({
+          package: scormPackage,
+          launchUrl: `/scorm/${storageKey}/${manifest.launchUrl}`,
+        });
+      } catch (err: any) {
+        // Clean up extracted package directory if DB write fails.
+        if (fs.existsSync(packageDir)) {
+          fs.rmSync(packageDir, { recursive: true, force: true });
+        }
+
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          throw new AppError(409, 'SCORM package identifier already exists');
+        }
+
+        throw err;
+      }
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// POST /api/scorm/:id/launch - Get launch URL + create/get attempt
+router.post(
+  '/:id/launch',
+  authenticate,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { id } = req.params;
+      const { userId } = req.user!;
+
+      const scormPackage = await prisma.sCORMPackage.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          title: true,
+          version: true,
+          packagePath: true,
+          launchUrl: true,
         },
       });
 
-      await logAudit('SCORM_UPLOADED', userId, {
-        packageId: scormPackage.id,
-        courseId,
-        title,
+      if (!scormPackage) {
+        throw new AppError(404, 'SCORM package not found');
+      }
+
+      const attempt = await prisma.sCORMAttempt.upsert({
+        where: { packageId_userId: { packageId: id, userId } },
+        create: { packageId: id, userId },
+        update: { lastAccessedAt: new Date() },
+        select: { id: true },
       });
 
-      res.status(201).json({
-        package: scormPackage,
-        launchUrl: `/scorm/${packageId}/${launchPath}`,
+      res.json({
+        attemptId: attempt.id,
+        launchUrl: `/scorm/${scormPackage.packagePath}/${scormPackage.launchUrl}`,
+        title: scormPackage.title,
+        version: scormPackage.version,
       });
     } catch (error) {
       next(error);
@@ -177,7 +195,7 @@ router.post(
   }
 );
 
-// GET /api/scorm/:id/launch - Get launch URL
+// GET /api/scorm/:id/launch - Get launch URL (no attempt creation)
 router.get(
   '/:id/launch',
   authenticate,
@@ -187,6 +205,12 @@ router.get(
 
       const scormPackage = await prisma.sCORMPackage.findUnique({
         where: { id },
+        select: {
+          title: true,
+          version: true,
+          packagePath: true,
+          launchUrl: true,
+        },
       });
 
       if (!scormPackage) {
@@ -194,7 +218,7 @@ router.get(
       }
 
       res.json({
-        launchUrl: `${scormPackage.basePath}/${scormPackage.launchPath}`,
+        launchUrl: `/scorm/${scormPackage.packagePath}/${scormPackage.launchUrl}`,
         title: scormPackage.title,
         version: scormPackage.version,
       });
@@ -218,9 +242,41 @@ router.get(
       const packages = await prisma.sCORMPackage.findMany({
         where,
         orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          version: true,
+          packagePath: true,
+          launchUrl: true,
+          createdAt: true,
+          course: {
+            select: {
+              id: true,
+              title: true,
+            },
+          },
+          uploadedBy: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          _count: {
+            select: {
+              attempts: true,
+            },
+          },
+        },
       });
 
-      res.json({ packages });
+      res.json({
+        packages: packages.map((pkg) => ({
+          ...pkg,
+          // Provide a ready-to-use launch URL for the web app iframe.
+          launchUrl: `/scorm/${pkg.packagePath}/${pkg.launchUrl}`,
+        })),
+      });
     } catch (error) {
       next(error);
     }
@@ -246,12 +302,14 @@ router.delete(
       }
 
       const isAdmin = ['SUPER_ADMIN', 'ADMIN'].includes(role);
-      if (!isAdmin && scormPackage.course.ownerId !== userId) {
+      const isOwner = scormPackage.course?.ownerId && scormPackage.course.ownerId === userId;
+      const isUploader = scormPackage.uploadedById === userId;
+      if (!isAdmin && !isOwner && !isUploader) {
         throw new AppError(403, 'Access denied');
       }
 
       // Delete files
-      const packageDir = path.join(__dirname, '../../storage', scormPackage.basePath);
+      const packageDir = path.join(__dirname, '../../storage/scorm', scormPackage.packagePath);
       if (fs.existsSync(packageDir)) {
         fs.rmSync(packageDir, { recursive: true, force: true });
       }

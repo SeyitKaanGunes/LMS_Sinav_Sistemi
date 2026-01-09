@@ -1,0 +1,35 @@
+// LDAP Configuration Model
+model LdapConfig {
+  id                String    @id @default(cuid())
+  name              String    // Display name (e.g., "Company LDAP")
+  enabled           Boolean   @default(true)
+  
+  // Connection settings
+  url               String    // ldap://server:389 or ldaps://server:636
+  bindDn            String    @map("bind_dn") // Bind user DN
+  bindPassword      String    @map("bind_password") // Encrypted password
+  
+  // Search settings
+  baseDn            String    @map("base_dn") // Search base DN
+  searchFilter      String    @default("(uid={{username}})") @map("search_filter") // {{username}} placeholder
+  
+  // Attribute mapping
+  usernameAttr      String    @default("uid") @map("username_attr")
+  emailAttr         String    @default("mail") @map("email_attr")
+  firstNameAttr     String    @default("givenName") @map("first_name_attr")
+  lastNameAttr      String    @default("sn") @map("last_name_attr")
+  
+  // Options
+  tlsEnabled        Boolean   @default(false) @map("tls_enabled")
+  autoCreateUsers   Boolean   @default(true) @map("auto_create_users") // Auto create users on login
+  defaultRole       UserRole  @default(STUDENT) @map("default_role")
+  
+  // Sync
+  syncEnabled       Boolean   @default(false) @map("sync_enabled")
+  lastSyncAt        DateTime? @map("last_sync_at")
+  
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  
+  @@map("ldap_configs")
+}

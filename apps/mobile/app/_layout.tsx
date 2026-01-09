@@ -3,27 +3,34 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider } from '@/context/AuthContext';
 import { LocaleProvider } from '@/context/LocaleContext';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
+import { NotificationSettingsProvider } from '@/context/NotificationSettingsContext';
+import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 
 function PushNotificationHandler() {
   usePushNotifications();
   return null;
 }
 
-export default function RootLayout() {
+function AppShell() {
+  const { isDark } = useTheme();
+
   return (
     <LocaleProvider>
       <AuthProvider>
-        <PushNotificationHandler />
-        <StatusBar style="auto" />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="login" />
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="course/[id]" options={{ headerShown: true }} />
-          <Stack.Screen name="content/[id]" options={{ headerShown: true }} />
-          <Stack.Screen name="quiz/[id]" options={{ headerShown: true }} />
-        </Stack>
+        <NotificationSettingsProvider>
+          <PushNotificationHandler />
+          <StatusBar style={isDark ? 'light' : 'dark'} />
+          <Stack screenOptions={{ headerShown: false }} />
+        </NotificationSettingsProvider>
       </AuthProvider>
     </LocaleProvider>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <ThemeProvider>
+      <AppShell />
+    </ThemeProvider>
   );
 }

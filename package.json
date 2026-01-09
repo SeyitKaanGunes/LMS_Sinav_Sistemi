@@ -1,0 +1,20 @@
+{
+  "name": "mini-lms",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "api": "pnpm --filter api dev",
+    "web": "pnpm --filter web dev",
+    "mobile": "pnpm --filter mobile start",
+    "desktop": "pnpm --filter desktop dev",
+    "desktop:build": "pnpm --filter desktop build",
+    "desktop:dist": "pnpm --filter desktop dist",
+    "db:migrate": "pnpm --filter api prisma migrate dev",
+    "db:seed": "pnpm --filter api prisma db seed",
+    "db:reset": "pnpm --filter api prisma migrate reset",
+    "install:all": "pnpm install"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

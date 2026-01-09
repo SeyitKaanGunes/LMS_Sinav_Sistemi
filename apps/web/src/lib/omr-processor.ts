@@ -178,9 +178,9 @@ export class OMRProcessor {
                         const v11 = srcData.data[(y1 * img.width + x1) * 4 + c];
 
                         const value = v00 * (1 - fx) * (1 - fy) +
-                                     v10 * fx * (1 - fy) +
-                                     v01 * (1 - fx) * fy +
-                                     v11 * fx * fy;
+                            v10 * fx * (1 - fy) +
+                            v01 * (1 - fx) * fy +
+                            v11 * fx * fy;
 
                         dstData.data[(dy * targetWidth + dx) * 4 + c] = value;
                     }
@@ -274,17 +274,44 @@ export class OMRProcessor {
         return new Promise((resolve) => {
             const img = new Image();
             img.onload = () => {
-                this.canvas.width = img.width;
-                this.canvas.height = img.height;
-                this.ctx.drawImage(img, 0, 0);
+                // Downscale for detection performance; scale results back to original image coords.
+                const maxDim = 1200;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const scaledW = Math.max(1, Math.round(img.width * scale));
+                const scaledH = Math.max(1, Math.round(img.height * scale));
 
-                const imageData = this.ctx.getImageData(0, 0, img.width, img.height);
+                this.canvas.width = scaledW;
+                this.canvas.height = scaledH;
+                this.ctx.drawImage(img, 0, 0, scaledW, scaledH);
+
+                const imageData = this.ctx.getImageData(0, 0, scaledW, scaledH);
                 const grayData = this.toGrayscale(imageData);
-                const threshold = this.calculateOtsuThreshold(grayData);
-                const binaryData = this.applyThreshold(grayData, threshold);
+                const baseThreshold = this.calculateOtsuThreshold(grayData);
 
-                const corners = this.findCornerMarkers(binaryData, img.width, img.height);
-                resolve(corners);
+                const tryThresholds = [baseThreshold, baseThreshold + 20, baseThreshold - 20, baseThreshold + 40, baseThreshold - 40]
+                    .map((t) => Math.max(5, Math.min(250, t)));
+
+                let corners: Point[] | null = null;
+                for (const t of tryThresholds) {
+                    const binaryData = this.applyThreshold(grayData, t);
+                    corners = this.findCornerMarkers(binaryData, scaledW, scaledH);
+                    if (corners) break;
+                }
+
+                if (!corners) return resolve(null);
+
+                if (scale === 1) {
+                    resolve(corners);
+                    return;
+                }
+
+                const invScale = 1 / scale;
+                resolve(
+                    corners.map((c) => ({
+                        x: c.x * invScale,
+                        y: c.y * invScale,
+                    }))
+                );
             };
             img.onerror = () => resolve(null);
             img.src = imageUrl;
@@ -297,8 +324,13 @@ export class OMRProcessor {
      */
     private findCornerMarkers(binaryData: Uint8ClampedArray, width: number, height: number): Point[] | null {
         const corners: Point[] = [];
-        const markerSize = Math.floor(Math.min(width, height) * 0.025); // ~2.5% of image size (slightly larger)
-        const searchMargin = Math.floor(Math.min(width, height) * 0.12); // Search in 12% from edges (tighter)
+        const minDim = Math.min(width, height);
+        const expectedMarkerSide = Math.floor(minDim * 0.025); // ~2.5% of image size
+        const minSide = Math.max(4, Math.floor(expectedMarkerSide * 0.6));
+        const maxSide = Math.max(minSide + 2, Math.floor(expectedMarkerSide * 2.4));
+        const searchMargin = Math.max(Math.floor(minDim * 0.18), maxSide * 3); // Search a bit wider; algorithm is stricter
+
+        const visited = new Uint8Array(width * height);
 
         // Search regions for each corner
         const regions = [
@@ -309,65 +341,131 @@ export class OMRProcessor {
         ];
 
         for (const region of regions) {
-            const corner = this.findDarkSquareInRegion(
+            const corner = this.findCornerMarkerInRegion(
                 binaryData, width, height,
                 region.x1, region.y1, region.x2, region.y2,
-                markerSize
+                minSide, maxSide,
+                expectedMarkerSide,
+                visited,
+                region.name as any
             );
 
-            if (corner) {
-                corners.push(corner);
-            } else {
-                // If corner not found, estimate based on region center
-                corners.push({
-                    x: (region.x1 + region.x2) / 2,
-                    y: (region.y1 + region.y2) / 2
-                });
-            }
+            // Be strict: wrong corners break perspective correction. If we can't find all 4 reliably,
+            // fall back to manual selection in the UI.
+            if (!corner) return null;
+            corners.push(corner);
         }
 
         return corners.length === 4 ? corners : null;
     }
 
     /**
-     * Find a dark square marker in a specific region
+     * Find a corner marker in a region by extracting connected components of dark pixels
+     * and choosing the most square, dense component closest to the expected corner.
      */
-    private findDarkSquareInRegion(
+    private findCornerMarkerInRegion(
         binaryData: Uint8ClampedArray,
         width: number,
         height: number,
         x1: number, y1: number,
         x2: number, y2: number,
-        minSize: number
+        minSide: number,
+        maxSide: number,
+        expectedSide: number,
+        visited: Uint8Array,
+        cornerName: 'top-left' | 'top-right' | 'bottom-right' | 'bottom-left'
     ): Point | null {
-        let bestX = 0, bestY = 0, bestScore = 0;
-        const step = Math.max(2, Math.floor(minSize / 4));
+        const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+        const rx1 = clamp(Math.floor(x1), 0, width);
+        const ry1 = clamp(Math.floor(y1), 0, height);
+        const rx2 = clamp(Math.floor(x2), 0, width);
+        const ry2 = clamp(Math.floor(y2), 0, height);
+        if (rx2 <= rx1 || ry2 <= ry1) return null;
 
-        for (let y = y1; y < y2 - minSize; y += step) {
-            for (let x = x1; x < x2 - minSize; x += step) {
-                let darkPixels = 0;
-                let totalPixels = 0;
+        const targetX = cornerName.includes('right') ? rx2 - 1 : rx1;
+        const targetY = cornerName.includes('bottom') ? ry2 - 1 : ry1;
 
-                for (let dy = 0; dy < minSize; dy++) {
-                    for (let dx = 0; dx < minSize; dx++) {
-                        const idx = (y + dy) * width + (x + dx);
-                        if (idx < binaryData.length) {
-                            totalPixels++;
-                            if (binaryData[idx] === 0) darkPixels++;
+        const stack: number[] = [];
+        let best: { x: number; y: number; score: number } | null = null;
+
+        const maxDist = Math.hypot(rx2 - rx1, ry2 - ry1) || 1;
+
+        for (let y = ry1; y < ry2; y++) {
+            for (let x = rx1; x < rx2; x++) {
+                const startIdx = y * width + x;
+                if (visited[startIdx]) continue;
+                if (binaryData[startIdx] !== 0) continue; // not dark
+
+                visited[startIdx] = 1;
+                stack.length = 0;
+                stack.push(startIdx);
+
+                let area = 0;
+                let minX = x, maxX = x;
+                let minY = y, maxY = y;
+
+                while (stack.length) {
+                    const current = stack.pop() as number;
+                    area++;
+
+                    const cx = current % width;
+                    const cy = (current / width) | 0;
+
+                    if (cx < minX) minX = cx;
+                    if (cx > maxX) maxX = cx;
+                    if (cy < minY) minY = cy;
+                    if (cy > maxY) maxY = cy;
+
+                    // 8-neighborhood improves robustness under noise / anti-aliasing.
+                    for (let ny = cy - 1; ny <= cy + 1; ny++) {
+                        if (ny < ry1 || ny >= ry2) continue;
+                        for (let nx = cx - 1; nx <= cx + 1; nx++) {
+                            if (nx < rx1 || nx >= rx2) continue;
+                            const nIdx = ny * width + nx;
+                            if (visited[nIdx]) continue;
+                            if (binaryData[nIdx] !== 0) continue;
+                            visited[nIdx] = 1;
+                            stack.push(nIdx);
                         }
                     }
                 }
 
-                const score = darkPixels / totalPixels;
-                if (score > 0.7 && score > bestScore) { // At least 70% dark
-                    bestScore = score;
-                    bestX = x + minSize / 2;
-                    bestY = y + minSize / 2;
+                const boxW = maxX - minX + 1;
+                const boxH = maxY - minY + 1;
+
+                if (boxW < minSide || boxH < minSide) continue;
+                if (boxW > maxSide || boxH > maxSide) continue;
+
+                const aspect = boxW / boxH;
+                if (aspect < 0.7 || aspect > 1.4) continue;
+
+                const boxArea = boxW * boxH;
+                const density = boxArea > 0 ? area / boxArea : 0;
+                if (density < 0.35) continue;
+
+                const centerX = minX + boxW / 2;
+                const centerY = minY + boxH / 2;
+
+                const dist = Math.hypot(centerX - targetX, centerY - targetY);
+                const cornerScore = 1 - Math.min(1, dist / maxDist);
+                if (cornerScore < 0.15) continue;
+
+                const size = (boxW + boxH) / 2;
+                const sizeScore = 1 - Math.min(1, Math.abs(size - expectedSide) / Math.max(1, expectedSide));
+
+                // Multiply scores to favor candidates that are simultaneously dense, square-ish, and near the corner.
+                const score = density * (0.6 + 0.4 * sizeScore) * (0.6 + 0.4 * cornerScore);
+
+                if (!best || score > best.score) {
+                    best = { x: centerX, y: centerY, score };
                 }
             }
         }
 
-        return bestScore > 0.7 ? { x: bestX, y: bestY } : null;
+        // Require a minimum score to avoid confidently returning wrong corners.
+        if (!best || best.score < 0.25) return null;
+
+        return { x: best.x, y: best.y };
     }
 
     /**
@@ -533,26 +631,23 @@ export class OMRProcessor {
 
         // Detect skew by analyzing the form edges
         const skewInfo = this.detectFormSkew(binaryData, width, height);
-        console.log('Detected skew:', skewInfo);
 
-        // For this specific form (Turkish OMR with 1-52 questions in first column):
-        // Based on the WhatsApp image analysis:
-        // - First answer column starts around 37% from left (after Kitapçık/Numara/Ad Soyad area)
+        // For this specific form (Turkish OMR with 52 questions in single column):
+        // - First answer column starts around 37% from left
         // - Each bubble is about 2.5% apart horizontally
         // - Vertical: starts at ~6.5%, each row ~1.54% apart
-        // - 52 questions in first column, but typically 25 used
+        // - 52 questions in single column, 5 options (A-E)
 
         // First column parameters (Q1-52)
-        const col1StartX = 0.370;    // A bubble center for Q1 (adjusted from 0.245)
+        const col1StartX = 0.370;    // A bubble center for Q1
         const col1StartY = 0.065;    // Q1 row center
         const col1EndY = 0.86;       // Q52 row center (approximate)
 
-        const numQuestions = 25;     // Only 25 questions filled
+        const numQuestions = 52;     // Fixed 52 questions
         const verticalSpacing = (col1EndY - col1StartY) / 51; // 52 rows, 51 gaps
-        const horizontalSpacing = 0.025; // Space between A-B-C-D-E (adjusted from 0.030)
+        const horizontalSpacing = 0.025; // Space between A-B-C-D-E
 
         // Apply skew compensation per row
-        // If form tilts right going down, we need to shift X right for lower rows
         const skewPerRow = skewInfo.pixelShiftPerRow / width;
 
         const bubbleSize = Math.floor(Math.min(width, height) * 0.014);
@@ -595,7 +690,7 @@ export class OMRProcessor {
 
             // Debug: log first few questions
             if (row < 5) {
-                console.log(`Q${questionNum}: y=${y}, scores=`, bubbleScores.map(b => `${b.opt}:${(b.darkness*100).toFixed(0)}%`).join(' '));
+                console.log(`Q${questionNum}: y=${y}, scores=`, bubbleScores.map(b => `${b.opt}:${(b.darkness * 100).toFixed(0)}%`).join(' '));
             }
 
             answers.push({

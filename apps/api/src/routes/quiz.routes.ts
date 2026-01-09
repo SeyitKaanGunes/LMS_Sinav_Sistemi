@@ -5,6 +5,7 @@ import { logAudit } from '../lib/audit';
 import { AppError } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
 import { createQuizSchema, createQuestionSchema } from '../validators/quiz.validator';
+import { mattermostService } from '../services/mattermost.service';
 
 const router = Router();
 
@@ -47,6 +48,17 @@ router.post(
       });
 
       await logAudit('QUIZ_CREATED', req.user?.userId, { quizId: quiz.id, moduleId });
+
+      // Send Mattermost notification (non-blocking)
+      mattermostService.getCourseChannelId(module.courseId).then(channelId => {
+        if (channelId) {
+          mattermostService.sendQuizCreatedNotification(
+            channelId,
+            quiz.title,
+            module.course.title
+          ).catch(err => console.error('[Mattermost] Quiz created notification failed:', err));
+        }
+      });
 
       res.status(201).json({ quiz });
     } catch (error) {
@@ -322,27 +334,67 @@ router.get(
       }
 
       const baseUrl = process.env.WEB_URL || 'http://localhost:3000';
+      const startURL = `${baseUrl}/quizzes/${id}/attempt`;
 
-      // SEB-lite config (simplified JSON format)
-      const sebConfig = {
-        startURL: `${baseUrl}/quiz/${id}/attempt`,
-        sebRequired: quiz.sebRequired,
-        examKey: quiz.examKey,
-        quizTitle: quiz.title,
-        courseTitle: quiz.module.course.title,
-        durationMinutes: quiz.durationMinutes,
-        browserSettings: {
-          allowQuit: false,
-          allowSpellCheck: false,
-          allowURLNavigation: false,
-          enableAudioControl: false,
-          showClock: true,
-        },
-      };
+      // Generate proper SEB config in XML plist format
+      const sebConfigXml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>startURL</key>
+    <string>${startURL}</string>
+    <key>startURLAllowDeepLink</key>
+    <true/>
+    <key>sebConfigPurpose</key>
+    <integer>0</integer>
+    <key>allowQuit</key>
+    <true/>
+    <key>ignoreExitKeys</key>
+    <false/>
+    <key>hashedQuitPassword</key>
+    <string></string>
+    <key>exitKey1</key>
+    <integer>81</integer>
+    <key>exitKey2</key>
+    <integer>0</integer>
+    <key>exitKey3</key>
+    <integer>0</integer>
+    <key>sendBrowserExamKey</key>
+    <true/>
+    <key>examSessionClearCookiesOnStart</key>
+    <true/>
+    <key>browserWindowAllowReload</key>
+    <true/>
+    <key>browserWindowShowURL</key>
+    <integer>0</integer>
+    <key>newBrowserWindowAllowReload</key>
+    <true/>
+    <key>showTaskBar</key>
+    <true/>
+    <key>showReloadButton</key>
+    <true/>
+    <key>showTime</key>
+    <true/>
+    <key>showInputLanguage</key>
+    <true/>
+    <key>enableBrowserWindowToolbar</key>
+    <false/>
+    <key>enableAudioControl</key>
+    <false/>
+    <key>allowSpellCheck</key>
+    <false/>
+    <key>URLFilterEnable</key>
+    <false/>
+    <key>URLFilterEnableContentFilter</key>
+    <false/>
+    <key>originatorVersion</key>
+    <string>Mini-LMS 1.0</string>
+</dict>
+</plist>`;
 
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Content-Disposition', `attachment; filename="quiz-${id}-seb-config.json"`);
-      res.json(sebConfig);
+      res.setHeader('Content-Type', 'application/seb');
+      res.setHeader('Content-Disposition', `attachment; filename="quiz-${id}.seb"`);
+      res.send(sebConfigXml);
     } catch (error) {
       next(error);
     }

@@ -3,6 +3,9 @@
  * Implements SCORM 1.2 and SCORM 2004 (3rd/4th Edition) Runtime API
  */
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+const RUNTIME_BASE_URL = `${API_URL.replace(/\/$/, '')}/scorm/runtime`;
+
 export class SCORMAPIWrapper {
     private attemptId: string;
     private initialized = false;
@@ -11,6 +14,11 @@ export class SCORMAPIWrapper {
 
     constructor(attemptId: string) {
         this.attemptId = attemptId;
+    }
+
+    private getAccessToken(): string | null {
+        if (typeof window === 'undefined') return null;
+        return localStorage.getItem('accessToken') || localStorage.getItem('token');
     }
 
     // ========== SCORM 1.2 API ==========
@@ -44,8 +52,11 @@ export class SCORMAPIWrapper {
         // Fetch from backend (sync)
         try {
             const xhr = new XMLHttpRequest();
-            xhr.open('GET', `/api/scorm/runtime/${this.attemptId}/cmi/${element}`, false);
-            xhr.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('token')}`);
+            xhr.open('GET', `${RUNTIME_BASE_URL}/${this.attemptId}/cmi/${element}`, false);
+            const token = this.getAccessToken();
+            if (token) {
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            }
             xhr.send();
 
             if (xhr.status === 200) {
@@ -86,16 +97,21 @@ export class SCORMAPIWrapper {
         // Send cached data to backend
         try {
             const xhr = new XMLHttpRequest();
-            xhr.open('POST', `/api/scorm/runtime/${this.attemptId}/commit`, false);
+            xhr.open('POST', `${RUNTIME_BASE_URL}/${this.attemptId}/commit`, false);
             xhr.setRequestHeader('Content-Type', 'application/json');
-            xhr.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('token')}`);
+            const token = this.getAccessToken();
+            if (token) {
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            }
 
             // Send all cached CMI data
             const promises = Object.entries(this.cache).map(([element, value]) => {
                 const xhr2 = new XMLHttpRequest();
-                xhr2.open('POST', `/api/scorm/runtime/${this.attemptId}/cmi/${element}`, false);
+                xhr2.open('POST', `${RUNTIME_BASE_URL}/${this.attemptId}/cmi/${element}`, false);
                 xhr2.setRequestHeader('Content-Type', 'application/json');
-                xhr2.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('token')}`);
+                if (token) {
+                    xhr2.setRequestHeader('Authorization', `Bearer ${token}`);
+                }
                 xhr2.send(JSON.stringify({ value }));
                 return xhr2.status === 200;
             });
@@ -123,8 +139,11 @@ export class SCORMAPIWrapper {
         // Finish attempt
         try {
             const xhr = new XMLHttpRequest();
-            xhr.open('POST', `/api/scorm/runtime/${this.attemptId}/finish`, false);
-            xhr.setRequestHeader('Authorization', `Bearer ${localStorage.getItem('token')}`);
+            xhr.open('POST', `${RUNTIME_BASE_URL}/${this.attemptId}/finish`, false);
+            const token = this.getAccessToken();
+            if (token) {
+                xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+            }
             xhr.send();
         } catch (error) {
             console.error('[SCORM API] Finish error:', error);

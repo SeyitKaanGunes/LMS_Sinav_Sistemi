@@ -10,6 +10,8 @@ export function configureNotifications() {
     Notifications.setNotificationHandler({
         handleNotification: async () => ({
             shouldShowAlert: true,
+            shouldShowBanner: true,
+            shouldShowList: true,
             shouldPlaySound: true,
             shouldSetBadge: false,
         }),
@@ -20,7 +22,7 @@ export function configureNotifications() {
  * Register for push notifications and get Expo push token
  */
 export async function registerForPushNotifications(): Promise<string | null> {
-    if (!Device.isDevice) {
+    if (!Device.isDevice && Platform.OS !== 'android') {
         console.log('[Push] Must use physical device for push notifications');
         return null;
     }
@@ -44,9 +46,9 @@ export async function registerForPushNotifications(): Promise<string | null> {
     try {
         const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
 
-        const tokenData = await Notifications.getExpoPushTokenAsync({
-            projectId,
-        });
+        const tokenData = projectId
+            ? await Notifications.getExpoPushTokenAsync({ projectId })
+            : await Notifications.getExpoPushTokenAsync();
 
         console.log('[Push] Token obtained:', tokenData.data);
         return tokenData.data;
@@ -140,6 +142,7 @@ export async function scheduleLocalNotification(
             data: { test: true },
         },
         trigger: {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
             seconds,
         },
     });

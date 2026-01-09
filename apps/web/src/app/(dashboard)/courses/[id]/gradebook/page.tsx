@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { useAuth } from '@/context/AuthContext';
 import { useLocale } from '@/context/LocaleContext';
+import { api } from '@/lib/api';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 
@@ -38,9 +38,8 @@ interface GradebookData {
 }
 
 export default function GradebookPage() {
-  const params = useParams();
-  const courseId = params.id as string;
-  const { token } = useAuth();
+  const params = useParams() as { id: string };
+  const courseId = params?.id;
   const { t } = useLocale();
 
   const [data, setData] = useState<GradebookData | null>(null);
@@ -49,11 +48,16 @@ export default function GradebookPage() {
   const [searchTerm, setSearchTerm] = useState('');
 
   useEffect(() => {
+    if (!courseId) return;
     fetchGradebook();
   }, [courseId]);
 
   const fetchGradebook = async () => {
     try {
+      if (!courseId) return;
+      const token = api.getToken();
+      if (!token) throw new Error('Not authenticated');
+
       const res = await fetch(`${API_URL}/courses/${courseId}/gradebook`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -71,6 +75,10 @@ export default function GradebookPage() {
 
   const downloadCSV = async () => {
     try {
+      if (!courseId) return;
+      const token = api.getToken();
+      if (!token) throw new Error('Not authenticated');
+
       const res = await fetch(`${API_URL}/courses/${courseId}/gradebook.csv`, {
         headers: { Authorization: `Bearer ${token}` },
       });

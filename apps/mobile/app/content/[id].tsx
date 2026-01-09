@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -18,10 +18,13 @@ import * as Sharing from 'expo-sharing';
 import { api } from '@/lib/api';
 import { cacheContent, getCachedContent } from '@/lib/storage';
 import { useLocale } from '@/context/LocaleContext';
+import { ThemeColors, useTheme } from '@/context/ThemeContext';
 
 export default function ContentViewScreen() {
   const { id, moduleId } = useLocalSearchParams();
   const { t } = useLocale();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [content, setContent] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [downloading, setDownloading] = useState(false);
@@ -146,7 +149,7 @@ export default function ContentViewScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -312,23 +315,25 @@ export default function ContentViewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000',
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.background,
   },
   webview: {
     flex: 1,
   },
   info: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.surface,
     padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   titleRow: {
     flexDirection: 'row',
@@ -338,12 +343,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
+    color: colors.text,
     flex: 1,
   },
   completedBadge: {
     fontSize: 20,
-    color: '#22c55e',
+    color: colors.success,
     marginLeft: 8,
   },
   buttonRow: {
@@ -352,36 +357,38 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconButton: {
-    backgroundColor: '#f3f4f6',
+    backgroundColor: colors.surfaceVariant,
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   iconButtonDisabled: {
     opacity: 0.5,
   },
   iconButtonText: {
     fontSize: 14,
-    color: '#374151',
+    color: colors.textSecondary,
   },
   button: {
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.primary,
     padding: 12,
     borderRadius: 8,
     alignItems: 'center',
   },
   buttonText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontWeight: '600',
   },
   errorText: {
-    color: '#6b7280',
+    color: colors.textMuted,
     fontSize: 16,
   },
   // Offline PDF styles
   offlineContainer: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.background,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
@@ -393,40 +400,42 @@ const styles = StyleSheet.create({
   offlineText: {
     fontSize: 20,
     fontWeight: '600',
-    color: '#111827',
+    color: colors.text,
     marginBottom: 8,
   },
   offlineSubtext: {
     fontSize: 14,
-    color: '#6b7280',
+    color: colors.textMuted,
     textAlign: 'center',
     marginBottom: 24,
   },
   openButton: {
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 16,
     borderRadius: 12,
   },
   openButtonText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontSize: 16,
     fontWeight: '600',
   },
   // Notes styles
   notesContainer: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: colors.surface,
     padding: 16,
   },
   notesInput: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: colors.inputBorder,
     borderRadius: 12,
     padding: 16,
     fontSize: 16,
     marginBottom: 16,
+    backgroundColor: colors.inputBackground,
+    color: colors.text,
   },
   notesButtons: {
     flexDirection: 'row',
@@ -439,17 +448,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   notesCancelText: {
-    color: '#6b7280',
+    color: colors.textMuted,
     fontWeight: '600',
   },
   notesSaveButton: {
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.primary,
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 8,
   },
   notesSaveText: {
-    color: '#fff',
+    color: colors.onPrimary,
     fontWeight: '600',
   },
 });

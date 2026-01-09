@@ -9,6 +9,7 @@ buildscript {
     classpath('com.android.tools.build:gradle')
     classpath('com.facebook.react:react-native-gradle-plugin')
     classpath('org.jetbrains.kotlin:kotlin-gradle-plugin')
+    classpath('com.google.gms:google-services:4.4.2')
   }
 }
 
@@ -22,3 +23,23 @@ allprojects {
 
 apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
+
+// Workaround: On Windows, the NDK Clang driver can be invoked via its 8.3 short name (e.g. `CLANG_~1.EXE`),
+// which may not auto-link libc++ for CMake/Ninja link steps. Ensure libc++ is explicitly linked for all
+// Android modules that use `externalNativeBuild` with CMake (Expo modules, RN codegen, etc.).
+def cmakeStdlibArg = "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lc++"
+
+def configureCmakeStdlib = { Project project ->
+  def androidExt = project.extensions.findByName("android")
+  def cmakeExt = androidExt?.defaultConfig?.externalNativeBuild?.cmake
+  if (cmakeExt == null) return
+  cmakeExt.arguments(cmakeStdlibArg)
+}
+
+subprojects { Project subproject ->
+  if (subproject.state.executed) {
+    configureCmakeStdlib(subproject)
+  } else {
+    subproject.afterEvaluate { configureCmakeStdlib(subproject) }
+  }
+}

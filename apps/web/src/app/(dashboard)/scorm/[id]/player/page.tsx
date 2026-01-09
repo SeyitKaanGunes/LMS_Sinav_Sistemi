@@ -26,7 +26,7 @@ export default function SCORMPlayerPage() {
             setLoading(true);
 
             // Launch SCORM package (creates/gets attempt)
-            const response = await api.request(`/scorm/packages/${packageId}/launch`, {
+            const response = await api.request(`/scorm/${packageId}/launch`, {
                 method: 'POST',
             });
 
@@ -85,6 +85,10 @@ export default function SCORMPlayerPage() {
         return null;
     }
 
+    const iframeSrc = launchData.launchUrl.startsWith('/scorm/')
+        ? launchData.launchUrl.replace(/^\/scorm\//, '/scorm-content/')
+        : launchData.launchUrl;
+
     return (
         <div className="fixed inset-0 flex flex-col bg-gray-100">
             {/* Header */}
@@ -118,7 +122,7 @@ export default function SCORMPlayerPage() {
             {/* SCORM Content */}
             <div className="flex-1 relative">
                 <iframe
-                    src={launchData.launchUrl}
+                    src={iframeSrc}
                     className="absolute inset-0 w-full h-full border-0"
                     title="SCORM Content"
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"

@@ -1,8 +1,8 @@
-import { PrismaClient } from '@prisma/client';
+const { PrismaClient } = require('@prisma/client');
 
-const prisma = new PrismaClient();
+async function main() {
+    const prisma = new PrismaClient();
 
-async function fixDemoUsers() {
     const result = await prisma.user.updateMany({
         where: {
             email: {
@@ -14,9 +14,8 @@ async function fixDemoUsers() {
         }
     });
 
-    console.log(`Updated ${result.count} demo users - emailVerified set to true`);
+    console.log('Updated users:', result.count);
+    await prisma.$disconnect();
 }
 
-fixDemoUsers()
-    .catch(console.error)
-    .finally(() => prisma.$disconnect());
+main();

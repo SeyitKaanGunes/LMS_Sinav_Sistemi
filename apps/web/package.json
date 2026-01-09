@@ -4,19 +4,22 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "node scripts/create-icons.js && next build",
+    "build": "node scripts/create-icons.js && node scripts/copy-h5p-standalone.js && next build",
     "start": "next start",
     "lint": "next lint",
-    "postinstall": "node scripts/create-icons.js",
+    "postinstall": "node scripts/create-icons.js && node scripts/copy-h5p-standalone.js",
     "lighthouse": "node scripts/lighthouse.js"
   },
   "dependencies": {
+    "@hello-pangea/dnd": "^18.0.1",
+    "h5p-standalone": "^3.8.0",
     "next": "14.0.4",
     "next-pwa": "^5.6.0",
     "opencv.js": "^1.2.1",
     "qrcode": "^1.5.3",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react-dom": "^18.2.0",
+    "web-push": "^3.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.10.5",

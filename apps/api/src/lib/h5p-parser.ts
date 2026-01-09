@@ -65,12 +65,20 @@ export async function extractH5PFile(
     const data = await fs.readFile(filePath);
     const contents = await zip.loadAsync(data);
 
+    const resolvedExtractPath = path.resolve(extractPath);
+
     // Extract all files
     for (const filename in contents.files) {
         const file = contents.files[filename];
         if (!file.dir) {
             const content = await file.async('nodebuffer');
-            const targetPath = path.join(extractPath, filename);
+            const targetPath = path.resolve(extractPath, filename);
+
+            // Prevent Zip Slip (path traversal)
+            if (!targetPath.startsWith(resolvedExtractPath + path.sep)) {
+                throw new Error(`Invalid H5P file path: ${filename}`);
+            }
+
             await fs.mkdir(path.dirname(targetPath), { recursive: true });
             await fs.writeFile(targetPath, content);
         }

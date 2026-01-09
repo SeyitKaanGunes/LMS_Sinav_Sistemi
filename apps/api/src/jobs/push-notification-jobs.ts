@@ -1,8 +1,6 @@
 import cron from 'node-cron';
-import { PrismaClient } from '@prisma/client';
 import { pushService } from '../services/push-notification.service';
-
-const prisma = new PrismaClient();
+import { prisma } from '../lib/prisma';
 
 /**
  * Check for live sessions starting in 15 minutes
@@ -81,10 +79,14 @@ export function startQuizDeadlineReminders() {
                     },
                 },
                 include: {
-                    course: {
+                    module: {
                         include: {
-                            enrollments: {
-                                select: { userId: true },
+                            course: {
+                                include: {
+                                    enrollments: {
+                                        select: { userId: true },
+                                    },
+                                },
                             },
                         },
                     },
@@ -93,14 +95,14 @@ export function startQuizDeadlineReminders() {
 
             for (const quiz of quizzes) {
                 // Get students who haven't completed the quiz
-                const enrolledUserIds = quiz.course.enrollments.map(e => e.userId);
+                const enrolledUserIds = quiz.module.course.enrollments.map(e => e.userId);
 
                 // Get users who already completed
                 const completedAttempts = await prisma.attempt.findMany({
                     where: {
                         quizId: quiz.id,
                         userId: { in: enrolledUserIds },
-                        status: 'COMPLETED',
+                        submittedAt: { not: null },
                     },
                     select: { userId: true },
                 });

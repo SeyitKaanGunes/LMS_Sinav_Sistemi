@@ -80,7 +80,7 @@ export default function ProctoringDetailPage() {
 
   const fetchReport = async () => {
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/proctoring/sessions/${id}/report`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -99,7 +99,7 @@ export default function ProctoringDetailPage() {
   const handleReview = async (flagged?: boolean) => {
     setSubmitting(true);
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const body: any = { reviewNotes };
       if (flagged !== undefined) body.flagged = flagged;
 

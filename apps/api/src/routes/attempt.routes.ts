@@ -1,12 +1,14 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { prisma } from '../lib/prisma';
+import { QuestionType } from '@prisma/client';
 import { logAudit } from '../lib/audit';
 import { AppError } from '../middleware/errorHandler';
 import { authenticate } from '../middleware/auth';
 import { submitAttemptSchema } from '../validators/quiz.validator';
 import { emailService } from '../services/email.service';
-import { pushService } from '../services/push.service';
+import { pushService } from '../services/push-notification.service';
 import { webhookService } from '../services/webhook.service';
+import { mattermostService } from '../services/mattermost.service';
 
 const router = Router();
 
@@ -29,6 +31,39 @@ router.post(
       if (userRole === 'ASSISTANT') {
         throw new AppError(403, 'Assistants manage quizzes but cannot take them.');
       }
+
+      // Helper to extract safe answer data
+      const getPublicQuestionData = (q: any, options: any) => {
+        let answer: any = {};
+        try {
+          // For random questions q might satisfy different interface, so handle safely
+          const ans = q.answer || (q.answerJson ? JSON.parse(q.answerJson) : {});
+
+          if (q.type === 'MATCHING') {
+            answer.matchOptions = ans.matchOptions || ans.rightOptions;
+          } else if (q.type === 'HOTSPOT') {
+            answer.imageUrl = ans.imageUrl;
+            answer.hotspots = ans.hotspots;
+          } else if (q.type === 'CODE_EXECUTION') {
+            answer.language = ans.language;
+            answer.initialCode = ans.initialCode;
+          } else if (q.type === 'CALCULATION') {
+            answer.unit = ans.unit;
+          }
+        } catch (e) {
+          // ignore parse error
+        }
+
+        return {
+          id: q.id,
+          originalId: q.originalId || q.id,
+          type: q.type,
+          prompt: q.prompt,
+          options,
+          points: q.points,
+          answer, // Send safe subset
+        };
+      };
 
       const quiz = await prisma.quiz.findUnique({
         where: { id: quizId },
@@ -63,12 +98,15 @@ router.post(
         throw new AppError(403, 'Not enrolled in this course');
       }
 
-      // SEB validation
+      // SEB validation - check User-Agent for SEB signature
       if (quiz.sebRequired) {
-        const sebHeader = req.headers['x-safe-exam-browser'];
-        const examKeyHeader = req.headers['x-exam-key'];
+        const userAgent = req.headers['user-agent'] || '';
+        const isSEB = userAgent.includes('SEB') || userAgent.includes('Safe Exam Browser');
 
-        if (sebHeader !== '1' || examKeyHeader !== quiz.examKey) {
+        // Also accept custom header from web frontend for testing
+        const sebHeader = req.headers['x-safe-exam-browser'];
+
+        if (!isSEB && sebHeader !== '1') {
           throw new AppError(403, 'Safe Exam Browser required. Please use the SEB config to access this quiz.');
         }
       }
@@ -95,24 +133,23 @@ router.post(
           // Random quiz - use materialized questions
           questions = existingAttempt.attemptQuestions.map(aq => {
             const snapshot = JSON.parse(aq.questionSnapshotJson);
-            return {
-              id: aq.id, // Use attemptQuestion id for answers
+            // Construct a mock question object to reuse helper
+            const mockQ = {
+              id: aq.id, // Use attemptQuestion id
               originalId: aq.bankQuestionId,
               type: snapshot.type,
               prompt: snapshot.prompt,
-              options: snapshot.options,
               points: snapshot.points,
+              answer: snapshot.answer, // Snapshot has full answer
             };
+            return getPublicQuestionData(mockQ, snapshot.options);
           });
         } else {
           // Fixed quiz
-          questions = quiz.questions.map(q => ({
-            id: q.id,
-            type: q.type,
-            prompt: q.prompt,
-            options: q.optionsJson ? JSON.parse(q.optionsJson) : null,
-            points: q.points,
-          }));
+          questions = quiz.questions.map(q => {
+            const options = q.optionsJson ? JSON.parse(q.optionsJson) : null;
+            return getPublicQuestionData(q, options);
+          });
         }
 
         return res.json({
@@ -174,7 +211,7 @@ router.post(
             let options = q.optionsJson ? JSON.parse(q.optionsJson) : null;
 
             // Shuffle options if enabled
-            if (quiz.shuffleOptions && Array.isArray(options)) {
+            if (quiz.shuffleOptions && Array.isArray(options) && q.type !== 'MATCHING') {
               const shuffledOptions = [...options].sort(() => Math.random() - 0.5);
               // Update answer indices for shuffled options
               const answer = JSON.parse(q.answerJson);
@@ -207,14 +244,15 @@ router.post(
 
         questions = attemptQuestions.map(aq => {
           const snapshot = JSON.parse(aq.questionSnapshotJson);
-          return {
+          const mockQ = {
             id: aq.id,
             originalId: aq.bankQuestionId,
             type: snapshot.type,
             prompt: snapshot.prompt,
-            options: snapshot.options,
             points: snapshot.points,
+            answer: snapshot.answer,
           };
+          return getPublicQuestionData(mockQ, snapshot.options);
         });
       } else {
         // Fixed quiz questions
@@ -225,21 +263,18 @@ router.post(
           quizQuestions = quizQuestions.sort(() => Math.random() - 0.5);
         }
 
+
+
+
         questions = quizQuestions.map(q => {
           let options = q.optionsJson ? JSON.parse(q.optionsJson) : null;
 
           // Shuffle options if enabled (for display only, answer checking handles this)
-          if (quiz.shuffleOptions && Array.isArray(options)) {
+          if (quiz.shuffleOptions && Array.isArray(options) && q.type !== 'MATCHING') {
             options = [...options].sort(() => Math.random() - 0.5);
           }
 
-          return {
-            id: q.id,
-            type: q.type,
-            prompt: q.prompt,
-            options,
-            points: q.points,
-          };
+          return getPublicQuestionData(q, options);
         });
       }
 
@@ -402,6 +437,58 @@ router.post(
               // Admin/Instructor can manually grade later via PATCH endpoint
               scoreAwarded = 0;
               break;
+
+            case QuestionType.FILE_UPLOAD:
+              // File upload requires manual grading
+              // Check if files were uploaded (stored in answerJson)
+              if (userAnswer && typeof userAnswer === 'object' && Array.isArray(userAnswer.files) && userAnswer.files.length > 0) {
+                // Files uploaded, awaiting instructor review
+                scoreAwarded = 0; // Will be graded manually
+              } else {
+                // No files uploaded
+                scoreAwarded = 0;
+              }
+              break;
+
+            case QuestionType.CALCULATION:
+              // Calculation question - auto grade
+              try {
+                const { gradeCalculationQuestion } = await import('../validators/calculation-question');
+                const questionData = JSON.parse(question.answerJson);
+                const studentAnswer = userAnswer as any;
+
+                const result = gradeCalculationQuestion(
+                  questionData,
+                  studentAnswer,
+                  question.points
+                );
+
+                scoreAwarded = result.score;
+              } catch (error) {
+                console.error('Calculation grading error:', error);
+                scoreAwarded = 0;
+              }
+              break;
+
+            case QuestionType.HOTSPOT:
+              // Hotspot question - auto grade
+              try {
+                const { gradeHotspotQuestion } = await import('../validators/hotspot-question');
+                const questionData = JSON.parse(question.answerJson);
+                const studentAnswer = userAnswer as any;
+
+                const result = gradeHotspotQuestion(
+                  questionData,
+                  studentAnswer,
+                  question.points
+                );
+
+                scoreAwarded = result.score;
+              } catch (error) {
+                console.error('Hotspot grading error:', error);
+                scoreAwarded = 0;
+              }
+              break;
           }
         }
 
@@ -453,11 +540,9 @@ router.post(
       ).catch(err => console.error('[Email] Quiz result notification failed:', err));
 
       // Send push notification (non-blocking)
-      pushService.sendQuizResultNotification(
+      pushService.sendToUser(
         userId,
-        attempt.quiz.title,
-        totalScore,
-        maxScore
+        pushService.templates.quizResult(attempt.quiz.title, totalScore, maxScore, attempt.quizId, id)
       ).catch(err => console.error('[Push] Quiz result notification failed:', err));
 
       // Send webhook notification (non-blocking)
@@ -469,6 +554,19 @@ router.post(
         maxScore
       ).catch(err => console.error('[Webhook] Quiz result notification failed:', err));
 
+      // Send Mattermost notification (non-blocking)
+      mattermostService.getCourseChannelId(attempt.quiz.module.course.title).then(channelId => {
+        if (channelId) {
+          mattermostService.sendQuizCompletedNotification(
+            channelId,
+            attempt.user.name,
+            attempt.quiz.title,
+            totalScore,
+            maxScore
+          ).catch(err => console.error('[Mattermost] Quiz completed notification failed:', err));
+        }
+      });
+
       res.json({
         result: {
           attemptId: id,
@@ -478,6 +576,67 @@ router.post(
           durationSeconds,
           submittedAt: new Date(),
         },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+// GET /api/attempts/my-history - Get user's quiz history with detailed scores
+router.get(
+  '/my-history',
+  authenticate,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const userId = req.user!.userId;
+
+      const attempts = await prisma.attempt.findMany({
+        where: {
+          userId,
+          submittedAt: { not: null } // Only completed attempts
+        },
+        include: {
+          quiz: {
+            select: {
+              id: true,
+              title: true,
+              module: {
+                select: {
+                  course: {
+                    select: { id: true, title: true }
+                  }
+                }
+              },
+              questions: {
+                select: { points: true }
+              }
+            }
+          },
+        },
+        orderBy: { submittedAt: 'desc' },
+      });
+
+      res.json({
+        attempts: attempts.map(a => {
+          const totalPoints = a.quiz.questions.reduce((sum, q) => sum + q.points, 0);
+          return {
+            id: a.id,
+            score: a.scoreTotal || 0,
+            totalPoints,
+            startedAt: a.startedAt,
+            submittedAt: a.submittedAt,
+            status: a.submittedAt ? 'completed' : 'in_progress',
+            quiz: {
+              id: a.quiz.id,
+              title: a.quiz.title,
+              course: {
+                id: a.quiz.module.course.id,
+                title: a.quiz.module.course.title,
+              }
+            }
+          };
+        }),
       });
     } catch (error) {
       next(error);

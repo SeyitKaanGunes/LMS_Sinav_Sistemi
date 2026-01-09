@@ -50,38 +50,36 @@ export default function LiveProctoringPage() {
   const [sessions, setSessions] = useState<LiveSession[]>([]);
   const [recentEvents, setRecentEvents] = useState<LiveEvent[]>([]);
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
+  const [selectedSessionDetails, setSelectedSessionDetails] = useState<any | null>(null);
   const [error, setError] = useState('');
   const [autoRefresh, setAutoRefresh] = useState(true);
 
   const refreshIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+  const storageBaseUrl = apiUrl.replace(/\/api$/, '');
+
   // Fetch active sessions
   const fetchSessions = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/proctoring/sessions?active=true`, {
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const res = await fetch(`${apiUrl}/proctoring/sessions/active`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
       if (!res.ok) throw new Error('Oturumlar yuklenemedi');
       const data = await res.json();
-
-      // Filter only active sessions (not ended)
-      const activeSessions = (data.sessions || []).filter(
-        (s: any) => !s.endedAt
-      );
-
-      setSessions(activeSessions);
+      setSessions(data.sessions || []);
     } catch (err: any) {
       console.error('Fetch sessions error:', err);
     }
-  }, []);
+  }, [apiUrl]);
 
   // Fetch recent events
   const fetchRecentEvents = useCallback(async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/proctoring/events/recent`, {
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const res = await fetch(`${apiUrl}/proctoring/events/recent`, {
         headers: { Authorization: `Bearer ${token}` },
       });
 
@@ -92,7 +90,23 @@ export default function LiveProctoringPage() {
     } catch (err: any) {
       console.error('Fetch events error:', err);
     }
-  }, []);
+  }, [apiUrl]);
+
+  // Fetch selected session details (recordings/events)
+  const fetchSelectedSessionDetails = useCallback(async () => {
+    if (!selectedSession) return;
+    try {
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
+      const res = await fetch(`${apiUrl}/proctoring/sessions/${selectedSession}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setSelectedSessionDetails(data.session || null);
+    } catch (err: any) {
+      console.error('Fetch session details error:', err);
+    }
+  }, [apiUrl, selectedSession]);
 
   // Initial load
   useEffect(() => {
@@ -116,6 +130,7 @@ export default function LiveProctoringPage() {
       refreshIntervalRef.current = setInterval(() => {
         fetchSessions();
         fetchRecentEvents();
+        fetchSelectedSessionDetails();
       }, 5000); // Refresh every 5 seconds
     }
 
@@ -124,7 +139,49 @@ export default function LiveProctoringPage() {
         clearInterval(refreshIntervalRef.current);
       }
     };
-  }, [autoRefresh, fetchSessions, fetchRecentEvents]);
+  }, [autoRefresh, fetchSessions, fetchRecentEvents, fetchSelectedSessionDetails]);
+
+  // Load details when selection changes
+  useEffect(() => {
+    if (!selectedSession) {
+      setSelectedSessionDetails(null);
+      return;
+    }
+    fetchSelectedSessionDetails();
+  }, [selectedSession, fetchSelectedSessionDetails]);
+
+  const getLatestRecording = (type: 'WEBCAM' | 'SCREEN') => {
+    const recordings: any[] = selectedSessionDetails?.recordings || [];
+    const candidates = recordings.filter((r) => r.type === type && r.fileUrl);
+    return candidates.length > 0 ? candidates[candidates.length - 1] : null;
+  };
+
+  const renderRecording = (recording: any) => {
+    if (!recording?.fileUrl) return null;
+    const src = `${storageBaseUrl}${recording.fileUrl}`;
+    const isImage = typeof recording.mimeType === 'string' && recording.mimeType.startsWith('image/');
+
+    if (isImage) {
+      return (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt="recording"
+          className="w-full h-auto rounded-lg border border-gray-200 dark:border-gray-700"
+        />
+      );
+    }
+
+    return (
+      <video
+        key={src}
+        src={src}
+        controls
+        muted
+        className="w-full rounded-lg border border-gray-200 dark:border-gray-700 bg-black"
+      />
+    );
+  };
 
   const getTrustScoreColor = (score: number) => {
     if (score >= 80) return 'bg-green-500';
@@ -325,6 +382,79 @@ export default function LiveProctoringPage() {
 
         {/* Recent Events Panel */}
         <div>
+          {/* Selected Session Media */}
+          {selectedSession && (
+            <div className="card mb-4">
+              {!selectedSessionDetails ? (
+                <div className="flex items-center gap-3">
+                  <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-blue-600"></div>
+                  <div>
+                    <p className="font-medium text-gray-900 dark:text-white text-sm">Oturum yukleniyor...</p>
+                    <p className="text-xs text-gray-500">Canli goruntu/ekran kaydi getiriliyor</p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-start justify-between mb-3">
+                    <div className="min-w-0">
+                      <h3 className="font-medium text-gray-900 dark:text-white text-sm truncate">
+                        {selectedSessionDetails.user?.name || 'Secili Oturum'}
+                      </h3>
+                      <p className="text-xs text-gray-500 truncate">
+                        {selectedSessionDetails.quiz?.title || ''}
+                      </p>
+                      <p className="text-xs text-gray-500">
+                        Guven: {Math.round(selectedSessionDetails.trustScore ?? 0)}%
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => router.push(`/proctoring/${selectedSessionDetails.id}`)}
+                      className="px-3 py-1.5 bg-blue-600 text-white text-xs rounded hover:bg-blue-700"
+                    >
+                      Detay
+                    </button>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <p className="text-sm font-medium text-gray-900 dark:text-white">Canli Kamera</p>
+                        <span className="text-xs text-gray-500">
+                          {getLatestRecording('WEBCAM')?.createdAt
+                            ? new Date(getLatestRecording('WEBCAM').createdAt).toLocaleTimeString('tr-TR')
+                            : ''}
+                        </span>
+                      </div>
+                      {getLatestRecording('WEBCAM') ? (
+                        renderRecording(getLatestRecording('WEBCAM'))
+                      ) : (
+                        <p className="text-xs text-gray-500">Henüz kamera kaydı yok</p>
+                      )}
+                    </div>
+
+                    {selectedSessionDetails.screenShareEnabled && (
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <p className="text-sm font-medium text-gray-900 dark:text-white">Canli Ekran</p>
+                          <span className="text-xs text-gray-500">
+                            {getLatestRecording('SCREEN')?.createdAt
+                              ? new Date(getLatestRecording('SCREEN').createdAt).toLocaleTimeString('tr-TR')
+                              : ''}
+                          </span>
+                        </div>
+                        {getLatestRecording('SCREEN') ? (
+                          renderRecording(getLatestRecording('SCREEN'))
+                        ) : (
+                          <p className="text-xs text-gray-500">Henüz ekran kaydı yok</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">
             Son Olaylar
           </h2>

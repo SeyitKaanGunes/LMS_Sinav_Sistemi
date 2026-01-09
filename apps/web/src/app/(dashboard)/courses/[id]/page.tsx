@@ -189,7 +189,7 @@ export default function CourseDetailPage() {
 
   const handleContentDrop = async (targetModuleId: string, targetContentId: string) => {
     if (!draggedContent ||
-        (draggedContent.moduleId === targetModuleId && draggedContent.contentId === targetContentId)) {
+      (draggedContent.moduleId === targetModuleId && draggedContent.contentId === targetContentId)) {
       setDraggedContent(null);
       return;
     }
@@ -360,6 +360,35 @@ export default function CourseDetailPage() {
               Ön Koşullar
             </button>
             <button
+              onClick={async () => {
+                try {
+                  const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/bbb/meetings`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      'Authorization': `Bearer ${localStorage.getItem('accessToken') || localStorage.getItem('token')}`,
+                    },
+                    body: JSON.stringify({
+                      name: `${course.title} - Live Session`,
+                      courseId: id,
+                      record: true,
+                    }),
+                  });
+                  const { meeting } = await response.json();
+                  const joinResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/bbb/meetings/${meeting.id}/join`, {
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('accessToken') || localStorage.getItem('token')}` },
+                  });
+                  const { joinUrl } = await joinResponse.json();
+                  window.open(joinUrl, '_blank');
+                } catch (error) {
+                  alert('Failed to start live session');
+                }
+              }}
+              className="btn btn-success"
+            >
+              🎥 Start Live Session
+            </button>
+            <button
               onClick={() => setShowModuleModal(true)}
               className="btn btn-primary"
             >
@@ -368,6 +397,67 @@ export default function CourseDetailPage() {
           </div>
         )}
       </div>
+
+      {/* Quick Links for Course Management */}
+      {canEdit && (
+        <div className="card">
+          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
+            📚 Kurs Yönetimi
+          </h2>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <Link
+              href={`/courses/${id}/gradebook`}
+              className="flex items-center space-x-2 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/40 transition"
+            >
+              <span className="text-2xl">📊</span>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">Not Defteri</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Öğrenci notları</p>
+              </div>
+            </Link>
+            <Link
+              href={`/courses/${id}/question-bank`}
+              className="flex items-center space-x-2 p-3 bg-green-50 dark:bg-green-900/20 rounded-lg hover:bg-green-100 dark:hover:bg-green-900/40 transition"
+            >
+              <span className="text-2xl">❓</span>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">Soru Havuzu</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Soru bankası</p>
+              </div>
+            </Link>
+            <Link
+              href={`/courses/${id}/rubrics`}
+              className="flex items-center space-x-2 p-3 bg-purple-50 dark:bg-purple-900/20 rounded-lg hover:bg-purple-100 dark:hover:bg-purple-900/40 transition"
+            >
+              <span className="text-2xl">📋</span>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">Rubrikler</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Değerlendirme kriterleri</p>
+              </div>
+            </Link>
+            <Link
+              href={`/scorm/upload?courseId=${id}`}
+              className="flex items-center space-x-2 p-3 bg-orange-50 dark:bg-orange-900/20 rounded-lg hover:bg-orange-100 dark:hover:bg-orange-900/40 transition"
+            >
+              <span className="text-2xl">📦</span>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">SCORM</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Paket yükle</p>
+              </div>
+            </Link>
+            <Link
+              href={`/h5p/upload?courseId=${id}`}
+              className="flex items-center space-x-2 p-3 bg-emerald-50 dark:bg-emerald-900/20 rounded-lg hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition"
+            >
+              <span className="text-2xl">🧩</span>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-white">H5P</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">İçerik yükle</p>
+              </div>
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Modules */}
       <div className="space-y-4">
@@ -393,6 +483,12 @@ export default function CourseDetailPage() {
                     >
                       + {t('addContent')}
                     </button>
+                    <Link
+                      href={`/h5p/upload?courseId=${id}&moduleId=${module.id}`}
+                      className="text-sm text-emerald-600 hover:text-emerald-700"
+                    >
+                      + H5P
+                    </Link>
                     <button
                       onClick={() => {
                         setSelectedModuleId(module.id);
@@ -440,6 +536,39 @@ export default function CourseDetailPage() {
                         </div>
                         <span className="text-blue-600 dark:text-blue-400 text-sm">
                           {t('viewDetails')} →
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* H5P */}
+              {module.h5pContents?.length > 0 && (
+                <div className="mb-4">
+                  <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                    H5P
+                  </h3>
+                  <div className="space-y-2">
+                    {module.h5pContents.map((h5p: any) => (
+                      <Link
+                        key={h5p.id}
+                        href={`/h5p/${h5p.id}/player`}
+                        className="flex items-center justify-between p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition"
+                      >
+                        <div className="flex items-center space-x-3">
+                          <span className="text-lg">🧩</span>
+                          <div>
+                            <p className="text-sm font-medium text-gray-900 dark:text-white">
+                              {h5p.title}
+                            </p>
+                            <p className="text-xs text-gray-500">
+                              {h5p.libraryName} {h5p.majorVersion}.{h5p.minorVersion}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-blue-600 dark:text-blue-400 text-sm">
+                          Open 
                         </span>
                       </Link>
                     ))}

@@ -5,8 +5,9 @@ import { AppError } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
 import { createCourseSchema, updateCourseSchema } from '../validators/course.validator';
 import { emailService } from '../services/email.service';
-import { pushService } from '../services/push.service';
+import { pushService } from '../services/push-notification.service';
 import { webhookService } from '../services/webhook.service';
+import { mattermostService } from '../services/mattermost.service';
 
 const router = Router();
 
@@ -129,6 +130,7 @@ router.get(
             include: {
               contents: { orderBy: { order: 'asc' } },
               quizzes: true,
+              h5pContents: { orderBy: { createdAt: 'desc' } },
             },
             orderBy: { order: 'asc' },
           },
@@ -241,9 +243,42 @@ router.post(
       }
 
       // Check if course exists
-      const course = await prisma.course.findUnique({ where: { id } });
+      const course = await prisma.course.findUnique({
+        where: { id },
+        include: { _count: { select: { enrollments: true } } },
+      });
       if (!course) {
         throw new AppError(404, 'Course not found');
+      }
+
+      // Access Control Checks (for student self-enrollment)
+      if (role === 'STUDENT') {
+        // Check self-enrollment allowed
+        if (!course.selfEnrollment) {
+          throw new AppError(403, 'Self-enrollment is disabled for this course');
+        }
+
+        // Check date restrictions
+        const now = new Date();
+        if (course.startDate && now < course.startDate) {
+          throw new AppError(403, `Course enrollment starts on ${course.startDate.toLocaleDateString()}`);
+        }
+        if (course.endDate && now > course.endDate) {
+          throw new AppError(403, 'Course enrollment period has ended');
+        }
+
+        // Check password if required
+        if (course.accessPassword) {
+          const { password } = req.body;
+          if (!password || password !== course.accessPassword) {
+            throw new AppError(403, 'Invalid course password');
+          }
+        }
+
+        // Check max enrollments
+        if (course.maxEnrollments && course._count.enrollments >= course.maxEnrollments) {
+          throw new AppError(403, 'Course is full');
+        }
       }
 
       // Check if already enrolled
@@ -281,9 +316,9 @@ router.post(
       ).catch(err => console.error('[Email] Enrollment notification failed:', err));
 
       // Send push notification (non-blocking)
-      pushService.sendEnrollmentNotification(
+      pushService.sendToUser(
         enrollUserId,
-        enrollment.course.title
+        pushService.templates.enrollment(enrollment.course.title, enrollment.course.id)
       ).catch(err => console.error('[Push] Enrollment notification failed:', err));
 
       // Send webhook notification (non-blocking)
@@ -291,6 +326,17 @@ router.post(
         enrollment.user.name,
         enrollment.course.title
       ).catch(err => console.error('[Webhook] Enrollment notification failed:', err));
+
+      // Send Mattermost notification (non-blocking)
+      mattermostService.getCourseChannelId(id).then(channelId => {
+        if (channelId) {
+          mattermostService.sendEnrollmentNotification(
+            channelId,
+            enrollment.user.name,
+            enrollment.course.title
+          ).catch(err => console.error('[Mattermost] Enrollment notification failed:', err));
+        }
+      });
 
       res.status(201).json({ enrollment });
     } catch (error) {

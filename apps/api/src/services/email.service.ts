@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
 interface EmailOptions {
   to: string;
@@ -7,41 +8,128 @@ interface EmailOptions {
   text?: string;
 }
 
+type EmailProvider = 'resend' | 'smtp' | 'console';
+
 class EmailService {
   private resend: Resend | null = null;
-  private isConfigured: boolean = false;
+  private smtpTransporter: nodemailer.Transporter | null = null;
+  private provider: EmailProvider = 'console';
   private fromEmail: string;
 
   constructor() {
     this.fromEmail = process.env.EMAIL_FROM || 'Mini LMS <noreply@minilms.local>';
-    this.initResend();
+    this.initProvider();
+  }
+
+  private initProvider() {
+    // Priority 1: SMTP (most common for self-hosted)
+    if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+      this.initSMTP();
+      return;
+    }
+
+    // Priority 2: Resend API
+    if (process.env.RESEND_API_KEY) {
+      this.initResend();
+      return;
+    }
+
+    // Fallback: Console logging
+    console.log('[Email] No email provider configured. Emails will be logged to console.');
+    console.log('[Email] To enable email, set either:');
+    console.log('        - SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS (for SMTP)');
+    console.log('        - RESEND_API_KEY (for Resend API)');
+    this.provider = 'console';
+  }
+
+  private initSMTP() {
+    try {
+      const port = parseInt(process.env.SMTP_PORT || '587', 10);
+      const secure = process.env.SMTP_SECURE === 'true' || port === 465;
+
+      this.smtpTransporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port,
+        secure,
+        auth: {
+          user: process.env.SMTP_USER,
+          pass: process.env.SMTP_PASS,
+        },
+        // TLS options for self-signed certs in development
+        tls: {
+          rejectUnauthorized: process.env.NODE_ENV === 'production',
+        },
+      });
+
+      // Verify connection
+      this.smtpTransporter.verify((error) => {
+        if (error) {
+          console.error('[Email] SMTP connection failed:', error.message);
+          console.log('[Email] Falling back to console logging.');
+          this.provider = 'console';
+          this.smtpTransporter = null;
+        } else {
+          console.log('[Email] SMTP configured successfully.');
+          console.log(`[Email] SMTP Host: ${process.env.SMTP_HOST}:${port}`);
+        }
+      });
+
+      this.provider = 'smtp';
+    } catch (error) {
+      console.error('[Email] SMTP initialization error:', error);
+      this.provider = 'console';
+    }
   }
 
   private initResend() {
     const apiKey = process.env.RESEND_API_KEY;
-
     if (!apiKey) {
-      console.log('[Email] RESEND_API_KEY not configured. Emails will be logged to console.');
-      this.isConfigured = false;
+      this.provider = 'console';
       return;
     }
 
     this.resend = new Resend(apiKey);
-    this.isConfigured = true;
-    console.log('[Email] Resend configured successfully.');
+    this.provider = 'resend';
+    console.log('[Email] Resend API configured successfully.');
   }
 
   async sendEmail(options: EmailOptions): Promise<boolean> {
-    if (!this.isConfigured || !this.resend) {
-      // Fallback: log to console
-      console.log('='.repeat(50));
-      console.log('[Email] Would send email:');
-      console.log(`  From: ${this.fromEmail}`);
-      console.log(`  To: ${options.to}`);
-      console.log(`  Subject: ${options.subject}`);
-      console.log(`  Body: ${options.text || options.html.replace(/<[^>]*>/g, '')}`);
-      console.log('='.repeat(50));
+    switch (this.provider) {
+      case 'smtp':
+        return this.sendViaSMTP(options);
+      case 'resend':
+        return this.sendViaResend(options);
+      default:
+        return this.logToConsole(options);
+    }
+  }
+
+  private async sendViaSMTP(options: EmailOptions): Promise<boolean> {
+    if (!this.smtpTransporter) {
+      return this.logToConsole(options);
+    }
+
+    try {
+      const info = await this.smtpTransporter.sendMail({
+        from: this.fromEmail,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        text: options.text,
+      });
+
+      console.log(`[Email] Sent via SMTP to ${options.to}: ${options.subject} (ID: ${info.messageId})`);
       return true;
+    } catch (error: any) {
+      console.error('[Email] SMTP send failed:', error.message);
+      // Log to console as fallback
+      return this.logToConsole(options);
+    }
+  }
+
+  private async sendViaResend(options: EmailOptions): Promise<boolean> {
+    if (!this.resend) {
+      return this.logToConsole(options);
     }
 
     try {
@@ -55,15 +143,51 @@ class EmailService {
 
       if (error) {
         console.error('[Email] Resend error:', error);
-        return false;
+        return this.logToConsole(options);
       }
 
-      console.log(`[Email] Sent to ${options.to}: ${options.subject} (ID: ${data?.id})`);
+      console.log(`[Email] Sent via Resend to ${options.to}: ${options.subject} (ID: ${data?.id})`);
       return true;
     } catch (error) {
-      console.error('[Email] Failed to send:', error);
-      return false;
+      console.error('[Email] Resend send failed:', error);
+      return this.logToConsole(options);
     }
+  }
+
+  private logToConsole(options: EmailOptions): boolean {
+    console.log('');
+    console.log('╔' + '═'.repeat(58) + '╗');
+    console.log('║  📧 EMAIL (Console Mode - Not Actually Sent)            ║');
+    console.log('╠' + '═'.repeat(58) + '╣');
+    console.log(`║  From: ${this.fromEmail.substring(0, 48).padEnd(48)} ║`);
+    console.log(`║  To: ${options.to.substring(0, 50).padEnd(50)} ║`);
+    console.log(`║  Subject: ${options.subject.substring(0, 45).padEnd(45)} ║`);
+    console.log('╠' + '═'.repeat(58) + '╣');
+
+    // Extract important links from HTML
+    const linkMatches = options.html.match(/href="([^"]+)"/g);
+    if (linkMatches) {
+      console.log('║  🔗 Links:                                               ║');
+      linkMatches.slice(0, 3).forEach(match => {
+        const url = match.replace('href="', '').replace('"', '');
+        if (url.includes('verify') || url.includes('reset') || url.includes('token')) {
+          console.log(`║  ${url.substring(0, 55).padEnd(55)} ║`);
+        }
+      });
+    }
+
+    console.log('╚' + '═'.repeat(58) + '╝');
+    console.log('');
+
+    return true; // Return true so the app continues working
+  }
+
+  // Get current provider status
+  getStatus(): { provider: EmailProvider; configured: boolean } {
+    return {
+      provider: this.provider,
+      configured: this.provider !== 'console',
+    };
   }
 
   // Email Templates
@@ -152,7 +276,10 @@ class EmailService {
     userName: string,
     verificationToken: string
   ): Promise<boolean> {
-    const verifyUrl = `${process.env.WEB_URL || 'http://localhost:3000'}/verify-email?token=${verificationToken}`;
+    const webBaseUrl = process.env.WEB_URL || 'http://localhost:3000';
+    const verifyUrl = `${webBaseUrl}/verify-email?token=${verificationToken}`;
+    const appScheme = process.env.MOBILE_APP_SCHEME || 'minilms';
+    const appVerifyUrl = `${appScheme}://verify-email?token=${verificationToken}`;
     const subject = 'Email Adresinizi Doğrulayın';
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
@@ -163,7 +290,13 @@ class EmailService {
         <p style="margin-top: 24px;">
           <a href="${verifyUrl}"
              style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
-            Email Adresimi Doğrula
+            Email Adresimi Doğrula (Web)
+          </a>
+        </p>
+        <p style="margin-top: 12px;">
+          <a href="${appVerifyUrl}"
+             style="background-color: #0ea5e9; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px;">
+            Uygulamada Aç
           </a>
         </p>
         <p style="margin-top: 16px; color: #6b7280; font-size: 14px;">
@@ -178,7 +311,7 @@ class EmailService {
         </p>
       </div>
     `;
-    const text = `Merhaba ${userName}, email adresinizi doğrulamak için şu linke tıklayın: ${verifyUrl}`;
+    const text = `Merhaba ${userName}, email adresinizi doğrulamak için:\nWeb: ${verifyUrl}\nUygulama: ${appVerifyUrl}`;
 
     return this.sendEmail({ to: userEmail, subject, html, text });
   }

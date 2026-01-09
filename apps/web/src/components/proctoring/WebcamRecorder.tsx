@@ -8,6 +8,7 @@ interface WebcamRecorderProps {
   onChunkReady?: (chunk: Blob, chunkIndex: number) => void;
   onError?: (error: Error) => void;
   onStreamReady?: (stream: MediaStream) => void;
+  onVideoElementReady?: (videoElement: HTMLVideoElement | null) => void;
   chunkInterval?: number; // milliseconds between chunks
   enabled?: boolean;
   showPreview?: boolean;
@@ -21,47 +22,133 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
   onChunkReady,
   onError,
   onStreamReady,
+  onVideoElementReady,
   chunkInterval = 30000, // 30 seconds default
   enabled = true,
   showPreview = true,
   mirrored = true,
   className = '',
 }) => {
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const chunkIndexRef = useRef<number>(0);
+  const initInFlightRef = useRef(false);
+
+  const onErrorRef = useRef(onError);
+  const onStreamReadyRef = useRef(onStreamReady);
+  const onVideoElementReadyRef = useRef(onVideoElementReady);
 
   const [isRecording, setIsRecording] = useState(false);
   const [hasPermission, setHasPermission] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    onStreamReadyRef.current = onStreamReady;
+  }, [onStreamReady]);
+
+  useEffect(() => {
+    onVideoElementReadyRef.current = onVideoElementReady;
+  }, [onVideoElementReady]);
+
+  const attachStreamToVideoElement = useCallback((videoElement: HTMLVideoElement) => {
+    const stream = streamRef.current;
+    if (!stream) return;
+
+    videoElement.srcObject = stream;
+    // Some browsers need an explicit play() call even with autoPlay+muted.
+    videoElement.onloadedmetadata = () => {
+      videoElement.play().catch(() => {});
+    };
+    videoElement.play().catch(() => {});
+
+    if (process.env.NODE_ENV !== 'production') {
+      setTimeout(() => {
+        // eslint-disable-next-line no-console
+        console.debug('[WebcamRecorder] video status', {
+          readyState: videoElement.readyState,
+          width: videoElement.videoWidth,
+          height: videoElement.videoHeight,
+          paused: videoElement.paused,
+        });
+      }, 500);
+    }
+  }, []);
+
+  const setVideoElementRef = useCallback(
+    (element: HTMLVideoElement | null) => {
+      videoRef.current = element;
+      onVideoElementReadyRef.current?.(element);
+
+      if (element) {
+        attachStreamToVideoElement(element);
+      }
+    },
+    [attachStreamToVideoElement]
+  );
+
   // Initialize webcam stream
   const initializeStream = useCallback(async () => {
+    if (initInFlightRef.current) return;
+    initInFlightRef.current = true;
+
+    if (process.env.NODE_ENV !== 'production') {
+      // eslint-disable-next-line no-console
+      console.debug('[WebcamRecorder] initializeStream()');
+    }
+
     try {
       setIsLoading(true);
       setError(null);
 
+      // Clean up any previous stream to avoid camera lockups.
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      if (videoRef.current) {
+        videoRef.current.srcObject = null;
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
-          width: { ideal: 1280, max: 1920 },
-          height: { ideal: 720, max: 1080 },
-          frameRate: { ideal: 30, max: 60 },
+          // Keep constraints conservative to avoid freezing/black frames on lower-end devices.
+          width: { ideal: 640, max: 1280 },
+          height: { ideal: 360, max: 720 },
+          frameRate: { ideal: 15, max: 30 },
           facingMode: 'user',
         },
         audio: false,
       });
 
+      if (stream.getVideoTracks().length === 0) {
+        throw new Error('No video track available');
+      }
+
       streamRef.current = stream;
       setHasPermission(true);
 
       if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+        attachStreamToVideoElement(videoRef.current);
       }
 
-      onStreamReady?.(stream);
+      const [track] = stream.getVideoTracks();
+      track.onended = () => {
+        if (process.env.NODE_ENV !== 'production') {
+          // eslint-disable-next-line no-console
+          console.debug('[WebcamRecorder] video track ended');
+        }
+        setError('Kamera baglantisi kesildi');
+        setHasPermission(false);
+      };
+
+      onStreamReadyRef.current?.(stream);
       setIsLoading(false);
     } catch (err) {
       console.error('Webcam initialization error:', err);
@@ -70,13 +157,16 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
 
       const errorMessage = err instanceof Error ? err.message : 'Failed to access webcam';
       setError(errorMessage);
-      onError?.(new Error(errorMessage));
+      onErrorRef.current?.(new Error(errorMessage));
+    } finally {
+      initInFlightRef.current = false;
     }
-  }, [onStreamReady, onError]);
+  }, []);
 
   // Start recording
   const startRecording = useCallback(() => {
-    if (!streamRef.current || isRecording) return;
+    if (!streamRef.current) return;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') return;
 
     try {
       chunksRef.current = [];
@@ -119,27 +209,32 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
       mediaRecorder.onerror = (event) => {
         console.error('MediaRecorder error:', event);
         setIsRecording(false);
-        onError?.(new Error('Recording error occurred'));
+        onErrorRef.current?.(new Error('Recording error occurred'));
       };
 
       mediaRecorderRef.current = mediaRecorder;
       mediaRecorder.start(chunkInterval);
     } catch (err) {
       console.error('Failed to start recording:', err);
-      onError?.(err instanceof Error ? err : new Error('Failed to start recording'));
+      onErrorRef.current?.(err instanceof Error ? err : new Error('Failed to start recording'));
     }
-  }, [isRecording, chunkInterval, onRecordingStart, onRecordingStop, onChunkReady, onError]);
+  }, [chunkInterval, onRecordingStart, onRecordingStop, onChunkReady]);
 
   // Stop recording
   const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop();
     }
-  }, [isRecording]);
+  }, []);
 
   // Cleanup stream
   const cleanupStream = useCallback(() => {
     if (streamRef.current) {
+      if (process.env.NODE_ENV !== 'production') {
+        // eslint-disable-next-line no-console
+        console.debug('[WebcamRecorder] cleanupStream()');
+      }
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
@@ -227,9 +322,9 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
               d="M3 3l18 18"
             />
           </svg>
-          <p className="text-sm text-red-400 mb-2">Kamera erisimi reddedildi</p>
+          <p className="text-sm text-red-400 mb-2">{error || 'Kamera erisimi reddedildi'}</p>
           <p className="text-xs text-gray-400">
-            Lutfen tarayici ayarlarindan kamera izni verin
+            {error ? 'Kamerayi baska bir uygulama kullaniyor olabilir. Tekrar deneyin.' : 'Lutfen tarayici ayarlarindan kamera izni verin'}
           </p>
           <button
             onClick={initializeStream}
@@ -246,7 +341,7 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
     <div className={`relative ${className}`}>
       {showPreview && (
         <video
-          ref={videoRef}
+          ref={setVideoElementRef}
           autoPlay
           playsInline
           muted
@@ -264,7 +359,7 @@ export const WebcamRecorder: React.FC<WebcamRecorderProps> = ({
 
       {/* Hidden video element if preview is disabled */}
       {!showPreview && (
-        <video ref={videoRef} autoPlay playsInline muted className="hidden" />
+        <video ref={setVideoElementRef} autoPlay playsInline muted className="hidden" />
       )}
     </div>
   );

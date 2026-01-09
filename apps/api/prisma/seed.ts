@@ -18,6 +18,7 @@ async function main() {
       name: 'Super Admin',
       passwordHash,
       role: Role.SUPER_ADMIN,
+      emailVerified: true,
     },
   });
   console.log('Created super admin:', superAdmin.email);
@@ -30,6 +31,7 @@ async function main() {
       name: 'Admin User',
       passwordHash,
       role: Role.ADMIN,
+      emailVerified: true,
     },
   });
   console.log('Created admin:', admin.email);
@@ -42,6 +44,7 @@ async function main() {
       name: 'John Instructor',
       passwordHash,
       role: Role.INSTRUCTOR,
+      emailVerified: true,
     },
   });
   console.log('Created instructor:', instructor.email);
@@ -54,6 +57,7 @@ async function main() {
       name: 'Jane Student',
       passwordHash,
       role: Role.STUDENT,
+      emailVerified: true,
     },
   });
   console.log('Created student:', student.email);
@@ -66,6 +70,7 @@ async function main() {
       name: 'Bob Student',
       passwordHash,
       role: Role.STUDENT,
+      emailVerified: true,
     },
   });
   console.log('Created student2:', student2.email);
@@ -78,6 +83,7 @@ async function main() {
       name: 'Alice Assistant',
       passwordHash,
       role: Role.ASSISTANT,
+      emailVerified: true,
     },
   });
   console.log('Created assistant:', assistant.email);
@@ -90,6 +96,7 @@ async function main() {
       name: 'Guest User',
       passwordHash,
       role: Role.GUEST,
+      emailVerified: true,
     },
   });
   console.log('Created guest:', guest.email);
@@ -547,7 +554,9 @@ async function main() {
     data: {
       userId: instructor.id,
       action: 'COURSE_CREATED',
-      metaJson: JSON.stringify({ courseId: course.id, title: course.title }),
+      resource: 'Course',
+      resourceId: course.id,
+      details: { courseId: course.id, title: course.title },
     },
   });
 
@@ -555,7 +564,9 @@ async function main() {
     data: {
       userId: student.id,
       action: 'USER_LOGIN',
-      metaJson: JSON.stringify({ email: student.email }),
+      resource: 'User',
+      resourceId: student.id,
+      details: { email: student.email },
     },
   });
   console.log('Created audit logs');
@@ -583,6 +594,286 @@ async function main() {
     },
   });
   console.log('Enrolled assistant and guest in course');
+
+  // ==================== QUESTION BANK ====================
+  const questionBank = await prisma.questionBank.upsert({
+    where: { id: 'demo-question-bank-1' },
+    update: {},
+    create: {
+      id: 'demo-question-bank-1',
+      courseId: course.id,
+      name: 'Web Development Soru Havuzu',
+      description: 'HTML, CSS ve JavaScript ile ilgili sorular',
+    },
+  });
+
+  // Create bank questions
+  await prisma.bankQuestion.upsert({
+    where: { id: 'demo-bank-q1' },
+    update: {},
+    create: {
+      id: 'demo-bank-q1',
+      bankId: questionBank.id,
+      type: QuestionType.SINGLE_CHOICE,
+      prompt: 'CSS\'de bir elementi ortalamak için hangi property kullanılır?',
+      optionsJson: JSON.stringify(['text-align: center', 'margin: auto', 'align: center', 'center: true']),
+      answerJson: JSON.stringify('margin: auto'),
+      points: 10,
+      difficulty: 'EASY',
+    },
+  });
+
+  await prisma.bankQuestion.upsert({
+    where: { id: 'demo-bank-q2' },
+    update: {},
+    create: {
+      id: 'demo-bank-q2',
+      bankId: questionBank.id,
+      type: QuestionType.MULTI_CHOICE,
+      prompt: 'JavaScript\'de değişken tanımlamak için hangi keywordler kullanılabilir?',
+      optionsJson: JSON.stringify(['var', 'let', 'const', 'define', 'variable']),
+      answerJson: JSON.stringify(['var', 'let', 'const']),
+      points: 15,
+      difficulty: 'MEDIUM',
+    },
+  });
+
+  await prisma.bankQuestion.upsert({
+    where: { id: 'demo-bank-q3' },
+    update: {},
+    create: {
+      id: 'demo-bank-q3',
+      bankId: questionBank.id,
+      type: QuestionType.TRUE_FALSE,
+      prompt: 'HTML5\'te <article> semantic bir elementtir.',
+      optionsJson: null,
+      answerJson: JSON.stringify(true),
+      points: 5,
+      difficulty: 'EASY',
+    },
+  });
+
+  await prisma.bankQuestion.upsert({
+    where: { id: 'demo-bank-q4' },
+    update: {},
+    create: {
+      id: 'demo-bank-q4',
+      bankId: questionBank.id,
+      type: QuestionType.LONG_ANSWER,
+      prompt: 'Responsive web tasarımın önemini ve temel prensiplerini açıklayın.',
+      optionsJson: null,
+      answerJson: JSON.stringify('Responsive tasarım, web sitelerinin farklı ekran boyutlarına uyum sağlamasını sağlar. Temel prensipler: fluid grids, flexible images, media queries.'),
+      points: 25,
+      difficulty: 'HARD',
+    },
+  });
+  console.log('Created question bank with questions');
+
+  // ==================== RUBRIC ====================
+  const rubric = await prisma.rubric.upsert({
+    where: { id: 'demo-rubric-1' },
+    update: {},
+    create: {
+      id: 'demo-rubric-1',
+      courseId: course.id,
+      name: 'Proje Değerlendirme Rubriği',
+      description: 'Web geliştirme projelerini değerlendirmek için kullanılır',
+    },
+  });
+
+  // Create rubric criteria
+  const criterion1 = await prisma.rubricCriterion.upsert({
+    where: { id: 'demo-criterion-1' },
+    update: {},
+    create: {
+      id: 'demo-criterion-1',
+      rubricId: rubric.id,
+      title: 'Kod Kalitesi',
+      description: 'Kodun okunabilirliği, organizasyonu ve best practices uyumu',
+      weight: 1.5,
+      order: 1,
+    },
+  });
+
+  const criterion2 = await prisma.rubricCriterion.upsert({
+    where: { id: 'demo-criterion-2' },
+    update: {},
+    create: {
+      id: 'demo-criterion-2',
+      rubricId: rubric.id,
+      title: 'Fonksiyonellik',
+      description: 'Projenin çalışır durumda olması ve gereksinimleri karşılaması',
+      weight: 2,
+      order: 2,
+    },
+  });
+
+  const criterion3 = await prisma.rubricCriterion.upsert({
+    where: { id: 'demo-criterion-3' },
+    update: {},
+    create: {
+      id: 'demo-criterion-3',
+      rubricId: rubric.id,
+      title: 'Tasarım/UI',
+      description: 'Kullanıcı arayüzünün görsel kalitesi ve kullanılabilirliği',
+      weight: 1,
+      order: 3,
+    },
+  });
+
+  // Create rubric levels for each criterion
+  const levels = [
+    { label: 'Yetersiz', points: 0, description: 'Beklentilerin çok altında' },
+    { label: 'Geliştirilmeli', points: 1, description: 'Temel beklentilerin altında' },
+    { label: 'İyi', points: 2, description: 'Beklentileri karşılıyor' },
+    { label: 'Mükemmel', points: 3, description: 'Beklentilerin üzerinde' },
+  ];
+
+  for (const criterion of [criterion1, criterion2, criterion3]) {
+    for (let i = 0; i < levels.length; i++) {
+      await prisma.rubricLevel.upsert({
+        where: { id: `demo-level-${criterion.id}-${i}` },
+        update: {},
+        create: {
+          id: `demo-level-${criterion.id}-${i}`,
+          criterionId: criterion.id,
+          label: levels[i].label,
+          points: levels[i].points,
+          description: levels[i].description,
+          order: i,
+        },
+      });
+    }
+  }
+  console.log('Created rubric with criteria and levels');
+
+  // ==================== LIVE SESSION ====================
+  const liveSession = await prisma.liveSession.upsert({
+    where: { id: 'demo-live-session-1' },
+    update: {},
+    create: {
+      id: 'demo-live-session-1',
+      courseId: course.id,
+      title: 'JavaScript Canlı Ders',
+      description: 'JavaScript temelleri ve pratik uygulamalar üzerine canlı ders',
+      roomId: 'demo-room-' + uuidv4().substring(0, 8),
+      hostId: instructor.id,
+      startTime: new Date(Date.now() + 24 * 60 * 60 * 1000), // Tomorrow
+      status: 'SCHEDULED',
+      maxParticipants: 50,
+    },
+  });
+  console.log('Created live session:', liveSession.title);
+
+  // ==================== CALENDAR EVENT ====================
+  await prisma.calendarEvent.upsert({
+    where: { id: 'demo-calendar-event-1' },
+    update: {},
+    create: {
+      id: 'demo-calendar-event-1',
+      userId: student.id,
+      eventType: 'QUIZ_DEADLINE',
+      entityId: quiz1.id,
+      title: 'HTML Basics Quiz Son Tarih',
+      description: 'HTML Basics Quiz için son gönderim tarihi',
+      startTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 1 week from now
+      endTime: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 60 * 60 * 1000), // +1 hour
+      reminderMinutes: 60,
+    },
+  });
+
+  await prisma.calendarEvent.upsert({
+    where: { id: 'demo-calendar-event-2' },
+    update: {},
+    create: {
+      id: 'demo-calendar-event-2',
+      userId: student.id,
+      eventType: 'LIVE_SESSION',
+      entityId: liveSession.id,
+      title: 'JavaScript Canlı Ders',
+      description: 'JavaScript temelleri üzerine canlı ders',
+      startTime: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      endTime: new Date(Date.now() + 24 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000), // +2 hours
+      reminderMinutes: 30,
+    },
+  });
+  console.log('Created calendar events');
+
+  // ==================== MOBILE DEBUG QUIZ ====================
+  const debugQuiz = await prisma.quiz.upsert({
+    where: { id: 'mobile-debug-quiz' },
+    update: {},
+    create: {
+      id: 'mobile-debug-quiz',
+      moduleId: 'demo-module-1', // Ensure this module exists or use one from seed
+      title: 'Mobile Debug Quiz',
+      durationMinutes: 60,
+      sebRequired: false,
+      shuffleQuestions: false,
+      shuffleOptions: false, // Critical for Matching!
+    }
+  });
+
+  // Matching Question
+  await prisma.question.upsert({
+    where: { id: 'debug-q-matching' },
+    update: {},
+    create: {
+      id: 'debug-q-matching',
+      quizId: debugQuiz.id,
+      type: QuestionType.MATCHING,
+      prompt: 'Mobile Matching Test: Match the colors.',
+      optionsJson: JSON.stringify([
+        'Red', 'Blue', 'Green',
+        '---',
+        'Kirmizi', 'Mavi', 'Yesil'
+      ]),
+      answerJson: JSON.stringify({
+        'Red': 'Kirmizi',
+        'Blue': 'Mavi',
+        'Green': 'Yesil'
+      }),
+      points: 20,
+      order: 1
+    }
+  });
+
+  // Hotspot Question (with online image)
+  await prisma.question.upsert({
+    where: { id: 'debug-q-hotspot' },
+    update: {},
+    create: {
+      id: 'debug-q-hotspot',
+      quizId: debugQuiz.id,
+      type: QuestionType.HOTSPOT,
+      prompt: 'Mobile Hotspot Test: Click on the cat.',
+      optionsJson: null,
+      answerJson: JSON.stringify({
+        imageUrl: 'https://placehold.co/600x400/png?text=CAT',
+        hotspots: [{ x: 50, y: 50, radius: 20 }]
+      }),
+      points: 20,
+      order: 2
+    }
+  });
+
+  // File Upload
+  await prisma.question.upsert({
+    where: { id: 'debug-q-upload' },
+    update: {},
+    create: {
+      id: 'debug-q-upload',
+      quizId: debugQuiz.id,
+      type: QuestionType.FILE_UPLOAD,
+      prompt: 'Mobile Upload Test: Upload a file.',
+      optionsJson: null,
+      answerJson: JSON.stringify({}),
+      points: 20,
+      order: 3
+    }
+  });
+
+  console.log('Created Mobile Debug Quiz');
 
   console.log('\n========================================');
   console.log('Seed completed successfully!');

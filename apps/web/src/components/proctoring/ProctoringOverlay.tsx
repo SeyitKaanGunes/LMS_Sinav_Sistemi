@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useProctoringContext } from './ProctoringContext';
+import { type ProctoringSettings, useProctoringContext } from './ProctoringContext';
 import WebcamRecorder from './WebcamRecorder';
 import FaceDetector from './FaceDetector';
 import FaceRecognitionMonitor from './FaceRecognitionMonitor';
@@ -10,6 +10,7 @@ import ScreenRecorder from './ScreenRecorder';
 interface ProctoringOverlayProps {
   attemptId: string;
   quizId: string;
+  settings: ProctoringSettings;
   referenceFaceUrl?: string;
   onReady?: () => void;
   onError?: (error: string) => void;
@@ -18,6 +19,7 @@ interface ProctoringOverlayProps {
 export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
   attemptId,
   quizId,
+  settings,
   referenceFaceUrl,
   onReady,
   onError,
@@ -33,7 +35,6 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
     logEvent,
     uploadRecordingChunk,
     setFaceCount,
-    settings,
   } = useProctoringContext();
 
   const [isMinimized, setIsMinimized] = useState(false);
@@ -41,37 +42,62 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
   const [warningMessage, setWarningMessage] = useState('');
   const [isInitializing, setIsInitializing] = useState(true);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [webcamVideoElement, setWebcamVideoElement] = useState<HTMLVideoElement | null>(null);
   const [faceMatchStatus, setFaceMatchStatus] = useState<'matching' | 'mismatch' | 'unknown'>('unknown');
   const [faceMatchConfidence, setFaceMatchConfidence] = useState<number>(0);
   const [consecutiveMismatches, setConsecutiveMismatches] = useState(0);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [screenChunkIndex, setScreenChunkIndex] = useState(0);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastFaceDetectedRef = useRef<Date>(new Date());
   const tabSwitchCountRef = useRef(0);
 
+  const onReadyRef = useRef(onReady);
+  const onErrorRef = useRef(onError);
+  const endSessionRef = useRef(endSession);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
+
+  useEffect(() => {
+    endSessionRef.current = endSession;
+  }, [endSession]);
+
   // Initialize proctoring session
   useEffect(() => {
+    let canceled = false;
+
     const init = async () => {
       try {
         setIsInitializing(true);
         await startSession(attemptId, quizId, settings);
-        onReady?.();
+        if (!canceled) {
+          onReadyRef.current?.();
+        }
       } catch (error) {
         console.error('Proctoring initialization failed:', error);
-        onError?.('Gozetim sistemi baslatilamadi');
+        if (!canceled) {
+          onErrorRef.current?.('Gozetim sistemi baslatilamadi');
+        }
       } finally {
-        setIsInitializing(false);
+        if (!canceled) {
+          setIsInitializing(false);
+        }
       }
     };
 
     init();
 
     return () => {
-      endSession();
+      canceled = true;
+      endSessionRef.current?.();
     };
-  }, [attemptId, quizId, settings, startSession, endSession, onReady, onError]);
+  }, [attemptId, quizId, settings, startSession]);
 
   // Monitor tab visibility
   useEffect(() => {
@@ -163,9 +189,10 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
   // Handle stream ready
   const handleStreamReady = useCallback((newStream: MediaStream) => {
     setStream(newStream);
-    if (videoRef.current) {
-      videoRef.current.srcObject = newStream;
-    }
+  }, []);
+
+  const handleWebcamVideoReady = useCallback((videoElement: HTMLVideoElement | null) => {
+    setWebcamVideoElement(videoElement);
   }, []);
 
   // Handle face detection
@@ -205,9 +232,9 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
   const handleRecordingError = useCallback(
     (error: Error) => {
       logEvent('RECORDING_ERROR', error.message);
-      onError?.('Kayit hatasi olustu');
+      onErrorRef.current?.('Kayit hatasi olustu');
     },
-    [logEvent, onError]
+    [logEvent]
   );
 
   // Handle face recognition match
@@ -370,40 +397,31 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
                   showPreview={true}
                   mirrored={true}
                   onStreamReady={handleStreamReady}
+                  onVideoElementReady={handleWebcamVideoReady}
                   onChunkReady={handleChunkReady}
                   onError={handleRecordingError}
-                  chunkInterval={30000}
+                  chunkInterval={10000}
                   className="w-full h-full"
                 />
 
                 {/* Face Detector */}
-                {stream && videoRef.current && (
+                {stream && webcamVideoElement && (
                   <FaceDetector
-                    videoElement={videoRef.current}
+                    videoElement={webcamVideoElement}
                     enabled={settings.faceDetectionRequired}
                     onFaceDetected={handleFaceDetected}
                     onNoFace={handleNoFace}
-                    onMultipleFaces={(count) => handleFaceDetected(Array(count).fill({}))}
-                    detectionInterval={1000}
+                    detectionInterval={3000}
                     showOverlay={false}
                   />
                 )}
 
-                {/* Hidden video for face detection */}
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className="hidden"
-                />
-
                 {/* Face Recognition Monitor */}
-                {settings.identityVerification && referenceFaceUrl && videoRef.current && (
+                {settings.identityVerification && referenceFaceUrl && webcamVideoElement && (
                   <FaceRecognitionMonitor
                     enabled={isActive}
                     referenceImageUrl={referenceFaceUrl}
-                    videoElement={videoRef.current}
+                    videoElement={webcamVideoElement}
                     matchThreshold={0.5}
                     checkInterval={5000}
                     onMatch={handleFaceMatch}
@@ -495,7 +513,7 @@ export const ProctoringOverlay: React.FC<ProctoringOverlayProps> = ({
               onChunkReady={handleScreenChunkReady}
               onStopped={handleScreenStopped}
               onError={handleScreenError}
-              chunkInterval={30000}
+              chunkInterval={10000}
               showPreview={false}
             />
           )}

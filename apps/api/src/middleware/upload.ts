@@ -26,11 +26,32 @@ const fileFilter = (
   file: Express.Multer.File,
   cb: multer.FileFilterCallback
 ) => {
-  const allowedMimes = ['application/pdf', 'video/mp4', 'video/webm'];
+  // Expanded for student file uploads
+  const allowedMimes = [
+    'application/pdf',
+    'video/mp4',
+    'video/webm',
+    // Documents
+    'application/msword', // .doc
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
+    'application/vnd.ms-excel', // .xls
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
+    'application/vnd.ms-powerpoint', // .ppt
+    'application/vnd.openxmlformats-officedocument.presentationml.presentation', // .pptx
+    // Images
+    'image/jpeg',
+    'image/jpg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+    // Text
+    'text/plain',
+  ];
+
   if (allowedMimes.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error('Invalid file type. Only PDF and video files are allowed.'));
+    cb(new Error(`Invalid file type: ${file.mimetype}. Allowed types: PDF, Word, Excel, PowerPoint, images, and text files.`));
   }
 };
 
@@ -39,5 +60,35 @@ export const upload = multer({
   fileFilter,
   limits: {
     fileSize: 100 * 1024 * 1024, // 100MB
+  },
+});
+
+// Student file upload middleware (stricter limits)
+export const studentUpload = multer({
+  storage,
+  fileFilter: (
+    _req: Express.Request,
+    file: Express.Multer.File,
+    cb: multer.FileFilterCallback
+  ) => {
+    // More restrictive for student uploads
+    const allowedMimes = [
+      'application/pdf',
+      'application/msword',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'image/jpeg',
+      'image/jpg',
+      'image/png',
+      'text/plain',
+    ];
+
+    if (allowedMimes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error(`Invalid file type for student upload: ${file.mimetype}`));
+    }
+  },
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB for student uploads
   },
 });

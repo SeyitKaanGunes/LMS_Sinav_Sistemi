@@ -5,6 +5,7 @@ import { AppError } from '../middleware/errorHandler';
 import { authenticate, authorize } from '../middleware/auth';
 import { upload } from '../middleware/upload';
 import { createModuleSchema, createContentSchema } from '../validators/course.validator';
+import { mattermostService } from '../services/mattermost.service';
 
 const router = Router();
 
@@ -71,6 +72,7 @@ router.get(
           course: { select: { id: true, title: true, ownerId: true } },
           contents: { orderBy: { order: 'asc' } },
           quizzes: true,
+          h5pContents: { orderBy: { createdAt: 'desc' } },
         },
       });
 
@@ -220,6 +222,18 @@ router.post(
         contentId: content.id,
         moduleId: id,
         type: data.type,
+      });
+
+      // Send Mattermost notification (non-blocking)
+      mattermostService.getCourseChannelId(module.courseId).then(channelId => {
+        if (channelId) {
+          mattermostService.sendContentAddedNotification(
+            channelId,
+            content.title,
+            module.title,
+            module.course.title
+          ).catch(err => console.error('[Mattermost] Content added notification failed:', err));
+        }
       });
 
       res.status(201).json({ content });

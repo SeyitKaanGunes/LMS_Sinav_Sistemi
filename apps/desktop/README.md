@@ -37,6 +37,22 @@ pnpm dist:mac
 pnpm dist:linux
 ```
 
+## Code Signing (Opsiyonel)
+
+Bu repo sertifika dosyalarını içermez. Ancak `electron-builder` ortam değişkenleri ile kod imzalama kolayca etkinleştirilebilir:
+
+- Windows (PFX): `CSC_LINK` (dosya yolu / base64) + `CSC_KEY_PASSWORD`
+- macOS (P12): `CSC_LINK` + `CSC_KEY_PASSWORD`
+- macOS notarization (opsiyonel): `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`
+
+Örnek (PowerShell):
+
+```powershell
+$env:CSC_LINK="C:\\certs\\codesign.pfx"
+$env:CSC_KEY_PASSWORD="***"
+pnpm --filter desktop dist:win
+```
+
 ## Yapılandırma
 
 Uygulama ayarları `electron-store` ile saklanır:

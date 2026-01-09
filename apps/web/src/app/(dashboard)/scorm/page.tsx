@@ -37,7 +37,7 @@ export default function SCORMPackagesPage() {
 
     const loadPackages = async () => {
         try {
-            const response = await api.request('/scorm/packages');
+            const response = await api.request('/scorm');
             setPackages(response.packages || []);
         } catch (error) {
             console.error('Failed to load SCORM packages:', error);
@@ -66,7 +66,7 @@ export default function SCORMPackagesPage() {
                 <h1 className="text-3xl font-bold">SCORM Packages</h1>
                 <Link
                     href="/scorm/upload"
-                    className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition"
+                    className="btn btn-primary"
                 >
                     + Upload Package
                 </Link>
@@ -79,7 +79,7 @@ export default function SCORMPackagesPage() {
                     placeholder="Search packages..."
                     value={filter}
                     onChange={(e) => setFilter(e.target.value)}
-                    className="w-full max-w-md px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                    className="input max-w-md"
                 />
             </div>
 
@@ -104,7 +104,7 @@ export default function SCORMPackagesPage() {
                         <div
                             key={pkg.id}
                             className="border border-gray-200 rounded-lg p-6 hover:shadow-lg transition cursor-pointer"
-                            onClick={() => router.push(`/scorm/${pkg.id}`)}
+                            onClick={() => router.push(`/scorm/${pkg.id}/player`)}
                         >
                             {/* Icon */}
                             <div className="flex items-center justify-center w-16 h-16 bg-blue-100 rounded-lg mb-4">

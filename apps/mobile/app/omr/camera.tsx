@@ -1,124 +1,223 @@
 /**
- * OMR Camera Screen  
- * Scan optical forms using device camera with expo-camera
+ * OMR Scanner Screen
+ * Provides camera and file upload options for OMR scanning
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState } from 'react';
 import {
-    View,
-    Text,
-    StyleSheet,
-    TouchableOpacity,
-    ActivityIndicator,
-    Alert,
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Alert,
+  ScrollView,
 } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useRouter } from 'expo-router';
-import { useLocale } from '@/context/LocaleContext';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import OMRScanner from '@/components/OMRScanner';
+import { useAuth } from '@/context/AuthContext';
+
+type ScanMode = 'selection' | 'camera' | 'gallery';
 
 export default function OMRCameraScreen() {
-    const router = useRouter();
-    const { t } = useLocale();
-    const cameraRef = useRef<CameraView>(null);
-    const [isProcessing, setIsProcessing] = useState(false);
-    const [permission, requestPermission] = useCameraPermissions();
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const { token } = useAuth();
+  const [scanMode, setScanMode] = useState<ScanMode>('selection');
+  const [scanResult, setScanResult] = useState<any>(null);
 
-    const handleCapture = async () => {
-        if (!cameraRef.current) return;
+  const handleScanComplete = (result: any, imageUri: string) => {
+    setScanResult(result);
 
-        setIsProcessing(true);
-
-        try {
-            const photo = await cameraRef.current.takePictureAsync({
-                quality: 0.8,
-            });
-
-            if (!photo) throw new Error('Failed to capture');
-
-            router.push({
-                pathname: '/omr/preview',
-                params: { imageUri: photo.uri },
-            });
-        } catch (error: any) {
-            Alert.alert(t('error'), error.message);
-        } finally {
-            setIsProcessing(false);
-        }
-    };
-
-    if (!permission) {
-        return (
-            <View style={styles.container}>
-                <ActivityIndicator size="large" color="#3b82f6" />
-            </View>
-        );
-    }
-
-    if (!permission.granted) {
-        return (
-            <View style={styles.container}>
-                <Text style={styles.errorText}>Camera permission required</Text>
-                <TouchableOpacity style={styles.button} onPress={requestPermission}>
-                    <Text style={styles.buttonText}>Grant Permission</Text>
-                </TouchableOpacity>
-            </View>
-        );
-    }
-
-    return (
-        <View style={styles.container}>
-            <CameraView ref={cameraRef} style={styles.camera} facing="back">
-                {/* Corner guides */}
-                <View style={styles.overlay}>
-                    <View style={styles.cornerTL} />
-                    <View style={styles.cornerTR} />
-                    <View style={styles.cornerBL} />
-                    <View style={styles.cornerBR} />
-                </View>
-            </CameraView>
-
-            {/* Controls */}
-            <View style={styles.controls}>
-                <TouchableOpacity
-                    style={styles.cancelButton}
-                    onPress={() => router.back()}
-                    disabled={isProcessing}
-                >
-                    <Text style={styles.cancelText}>Cancel</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                    style={[styles.captureButton, isProcessing && { opacity: 0.6 }]}
-                    onPress={handleCapture}
-                    disabled={isProcessing}
-                >
-                    {isProcessing ? (
-                        <ActivityIndicator color="#fff" />
-                    ) : (
-                        <View style={styles.captureInner} />
-                    )}
-                </TouchableOpacity>
-
-                <View style={{ width: 60 }} />
-            </View>
-        </View>
+    // Navigate back with results or show success
+    Alert.alert(
+      'Tarama Tamamlandı',
+      `${result.answers.filter((a: any) => a !== null).length} soru okundu.\nGüven: ${Math.round(result.confidence * 100)}%`,
+      [
+        {
+          text: 'Sonuçları Görüntüle',
+          onPress: () => {
+            // Pass results back to previous screen
+            router.back();
+          },
+        },
+      ]
     );
+  };
+
+  const handleCancel = () => {
+    if (scanMode === 'selection') {
+      router.back();
+    } else {
+      setScanMode('selection');
+    }
+  };
+
+  // Show scanner in camera or gallery mode
+  if (scanMode === 'camera' || scanMode === 'gallery') {
+    return (
+      <OMRScanner
+        mode={scanMode}
+        onScanComplete={handleScanComplete}
+        onCancel={handleCancel}
+        template={params.template ? JSON.parse(params.template as string) : undefined}
+      />
+    );
+  }
+
+  // Selection screen - choose between camera and file upload
+  return (
+    <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Text style={styles.icon}>📋</Text>
+        <Text style={styles.title}>OMR Tarama</Text>
+        <Text style={styles.subtitle}>
+          Optik form taraması için bir yöntem seçin
+        </Text>
+
+        {/* Camera Option */}
+        <TouchableOpacity
+          style={styles.optionCard}
+          onPress={() => setScanMode('camera')}
+        >
+          <View style={styles.optionIcon}>
+            <Text style={styles.optionEmoji}>📷</Text>
+          </View>
+          <View style={styles.optionContent}>
+            <Text style={styles.optionTitle}>Kamera ile Tara</Text>
+            <Text style={styles.optionDescription}>
+              Cihaz kamerasını kullanarak formu tarayın
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* File Upload Option */}
+        <TouchableOpacity
+          style={styles.optionCard}
+          onPress={() => setScanMode('gallery')}
+        >
+          <View style={styles.optionIcon}>
+            <Text style={styles.optionEmoji}>🖼️</Text>
+          </View>
+          <View style={styles.optionContent}>
+            <Text style={styles.optionTitle}>Dosyadan Yükle</Text>
+            <Text style={styles.optionDescription}>
+              Galeriden veya dosyalardan görüntü seçin
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Info Box */}
+        <View style={styles.infoBox}>
+          <Text style={styles.infoTitle}>Tarama İpuçları</Text>
+          <Text style={styles.infoText}>
+            • Formu düz bir yüzeye koyun{'\n'}
+            • İyi aydınlatma sağlayın{'\n'}
+            • Formu çerçeve içine hizalayın{'\n'}
+            • Yansımalardan kaçının
+          </Text>
+        </View>
+      </ScrollView>
+
+      {/* Back Button */}
+      <TouchableOpacity style={styles.backButton} onPress={() => router.back()}>
+        <Text style={styles.backButtonText}>Geri Dön</Text>
+      </TouchableOpacity>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#000' },
-    camera: { flex: 1 },
-    errorText: { color: '#ef4444', fontSize: 16, textAlign: 'center', marginBottom: 24 },
-    button: { backgroundColor: '#3b82f6', paddingHorizontal: 24, paddingVertical: 12, borderRadius: 8 },
-    buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-    overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 120 },
-    cornerTL: { position: 'absolute', top: 40, left: 40, width: 40, height: 40, borderTopWidth: 4, borderLeftWidth: 4, borderColor: '#22c55e' },
-    cornerTR: { position: 'absolute', top: 40, right: 40, width: 40, height: 40, borderTopWidth: 4, borderRightWidth: 4, borderColor: '#22c55e' },
-    cornerBL: { position: 'absolute', bottom: 40, left: 40, width: 40, height: 40, borderBottomWidth: 4, borderLeftWidth: 4, borderColor: '#22c55e' },
-    cornerBR: { position: 'absolute', bottom: 40, right: 40, width: 40, height: 40, borderBottomWidth: 4, borderRightWidth: 4, borderColor: '#22c55e' },
-    controls: { position: 'absolute', bottom: 0, left: 0, right: 0, height: 120, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 40, backgroundColor: 'rgba(0,0,0,0.5)' },
-    captureButton: { width: 80, height: 80, borderRadius: 40, backgroundColor: '#3b82f6', justifyContent: 'center', alignItems: 'center', borderWidth: 4, borderColor: '#fff' },
-    captureInner: { width: 60, height: 60, borderRadius: 30, backgroundColor: '#fff' },
-    cancelButton: { padding: 12 },
-    cancelText: { color: '#fff', fontSize: 16, fontWeight: '600' },
+  container: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+  },
+  content: {
+    padding: 24,
+    paddingTop: 60,
+  },
+  icon: {
+    fontSize: 64,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: 'bold',
+    color: '#111827',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#6b7280',
+    textAlign: 'center',
+    marginBottom: 32,
+  },
+  optionCard: {
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  optionIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#EEF2FF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  optionEmoji: {
+    fontSize: 28,
+  },
+  optionContent: {
+    flex: 1,
+  },
+  optionTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: '#111827',
+    marginBottom: 4,
+  },
+  optionDescription: {
+    fontSize: 14,
+    color: '#6b7280',
+  },
+  infoBox: {
+    backgroundColor: '#EEF2FF',
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 16,
+  },
+  infoTitle: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#3730A3',
+    marginBottom: 8,
+  },
+  infoText: {
+    fontSize: 14,
+    color: '#4338CA',
+    lineHeight: 22,
+  },
+  backButton: {
+    margin: 24,
+    backgroundColor: '#E5E7EB',
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  backButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#374151',
+  },
 });

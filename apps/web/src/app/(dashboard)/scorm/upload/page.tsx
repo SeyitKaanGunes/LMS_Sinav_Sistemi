@@ -1,15 +1,21 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 
 export default function SCORMUploadPage() {
     const router = useRouter();
+    const searchParams = useSearchParams();
     const [file, setFile] = useState<File | null>(null);
     const [courseId, setCourseId] = useState('');
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
+
+    useEffect(() => {
+        const initialCourseId = searchParams?.get('courseId');
+        if (initialCourseId) setCourseId(initialCourseId);
+    }, [searchParams]);
 
     const handleUpload = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -32,23 +38,14 @@ export default function SCORMUploadPage() {
             formData.append('file', file);
             formData.append('courseId', courseId);
 
-            const response = await fetch('/api/scorm/upload', {
+            const data = await api.request<{ package: { id: string } }>('/scorm/upload', {
                 method: 'POST',
-                headers: {
-                    'Authorization': `Bearer ${localStorage.getItem('token')}`,
-                },
                 body: formData,
+                isFormData: true,
             });
 
-            if (!response.ok) {
-                const data = await response.json();
-                throw new Error(data.error || 'Upload failed');
-            }
-
-            const data = await response.json();
-
             alert('SCORM package uploaded successfully!');
-            router.push(`/scorm/${data.package.id}`);
+            router.push(`/scorm/${data.package.id}/player`);
         } catch (err: any) {
             setError(err.message || 'Failed to upload SCORM package');
         } finally {
@@ -64,7 +61,7 @@ export default function SCORMUploadPage() {
                 <form onSubmit={handleUpload} className="space-y-6">
                     {/* Course ID Input */}
                     <div>
-                        <label htmlFor="courseId" className="block text-sm font-medium mb-2">
+                        <label htmlFor="courseId" className="label">
                             Course ID
                         </label>
                         <input
@@ -72,7 +69,7 @@ export default function SCORMUploadPage() {
                             id="courseId"
                             value={courseId}
                             onChange={(e) => setCourseId(e.target.value)}
-                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                            className="input"
                             placeholder="Enter course ID"
                             required
                         />
@@ -80,10 +77,10 @@ export default function SCORMUploadPage() {
 
                     {/* File Input */}
                     <div>
-                        <label htmlFor="file" className="block text-sm font-medium mb-2">
+                        <label htmlFor="file" className="label">
                             SCORM Package (ZIP)
                         </label>
-                        <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center">
+                        <div className="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-8 text-center bg-white/60 dark:bg-gray-800/60">
                             <input
                                 type="file"
                                 id="file"
@@ -98,14 +95,14 @@ export default function SCORMUploadPage() {
                                 {file ? (
                                     <div>
                                         <p className="font-medium">{file.name}</p>
-                                        <p className="text-sm text-gray-500">
+                                        <p className="text-sm text-gray-500 dark:text-gray-400">
                                             {(file.size / 1024 / 1024).toFixed(2)} MB
                                         </p>
                                     </div>
                                 ) : (
                                     <div>
                                         <p className="text-lg mb-2">📦 Click to select SCORM package</p>
-                                        <p className="text-sm text-gray-500">ZIP file, max 100MB</p>
+                                        <p className="text-sm text-gray-500 dark:text-gray-400">ZIP file, max 100MB</p>
                                     </div>
                                 )}
                             </label>
@@ -114,7 +111,7 @@ export default function SCORMUploadPage() {
 
                     {/* Error Message */}
                     {error && (
-                        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg">
+                        <div className="bg-red-50 border border-red-200 text-red-700 dark:bg-red-900/20 dark:border-red-800 dark:text-red-300 px-4 py-3 rounded-lg">
                             {error}
                         </div>
                     )}
@@ -123,7 +120,7 @@ export default function SCORMUploadPage() {
                     <button
                         type="submit"
                         disabled={uploading || !file || !courseId}
-                        className="w-full bg-blue-600 text-white py-3 px-6 rounded-lg font-medium hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition"
+                        className="w-full btn btn-primary py-3 disabled:bg-gray-400 disabled:cursor-not-allowed"
                     >
                         {uploading ? (
                             <span className="flex items-center justify-center">
@@ -140,9 +137,9 @@ export default function SCORMUploadPage() {
                 </form>
 
                 {/* Info */}
-                <div className="mt-8 p-4 bg-blue-50 rounded-lg">
+                <div className="mt-8 p-4 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
                     <h3 className="font-medium text-blue-900 mb-2">ℹ️ SCORM Package Requirements</h3>
-                    <ul className="text-sm text-blue-800 space-y-1">
+                    <ul className="text-sm text-blue-800 dark:text-blue-300 space-y-1">
                         <li>• Must be a ZIP file</li>
                         <li>• Must contain imsmanifest.xml</li>
                         <li>• Supports SCORM 1.2 and SCORM 2004</li>

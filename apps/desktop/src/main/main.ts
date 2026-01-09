@@ -11,13 +11,16 @@ import Store from 'electron-store';
 type AppWithQuitting = typeof app & { isQuitting?: boolean };
 const appWithQuitting = app as AppWithQuitting;
 
+// Check if we're in development mode
+const isDev = !app.isPackaged;
+
 // Initialize store for persistent data
 const store = new Store({
     name: 'mini-lms-config',
     defaults: {
         windowBounds: { width: 1280, height: 800 },
-        apiUrl: 'http://localhost:4000',
-        webUrl: 'http://localhost:3000',
+        apiUrl: isDev ? 'http://localhost:4000' : 'https://sinavsistemi.seyitkaangunes.site',
+        webUrl: isDev ? 'http://localhost:3000' : 'https://sinavsistemi.seyitkaangunes.site',
         minimizeToTray: true,
         autoUpdate: true,
     },
@@ -25,8 +28,6 @@ const store = new Store({
 
 let mainWindow: BrowserWindow | null = null;
 let offlineSync: OfflineSync | null = null;
-
-const isDev = !app.isPackaged;
 
 // Check if quiz requires SEB using Electron's net module
 async function checkQuizSEB(quizId: string, token: string | null): Promise<{ sebRequired: boolean; quiz: any } | null> {

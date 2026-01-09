@@ -82,7 +82,7 @@ def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBu
 def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 
 android {
-    ndkVersion rootProject.ext.ndkVersion
+    ndkVersion findProperty('ndkVersion') ?: rootProject.ext.ndkVersion
 
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
@@ -97,9 +97,10 @@ android {
 
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
 
+        // Ensure libc++ is explicitly linked in CMake/Ninja link steps on Windows.
         externalNativeBuild {
             cmake {
-                arguments "-DANDROID_STL=c++_shared"
+                arguments "-DCMAKE_CXX_STANDARD_LIBRARIES=-latomic -lm -lc++"
             }
         }
     }
@@ -185,4 +186,12 @@ dependencies {
     } else {
         implementation jscFlavor
     }
+}
+
+// FCM config for expo-notifications in dev/standalone builds.
+def googleServicesFile = file("google-services.json")
+if (googleServicesFile.exists()) {
+    apply plugin: "com.google.gms.google-services"
+} else {
+    println "[Push] google-services.json not found (android/app/google-services.json). Push notifications will not work until you add it from Firebase."
 }

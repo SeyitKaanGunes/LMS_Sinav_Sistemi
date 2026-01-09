@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import QRCode from 'qrcode';
 
 // Simple TOTP implementation (no external dependency)
 class TwoFactorService {
@@ -10,6 +11,38 @@ class TwoFactorService {
     // Generate 20 bytes of random data and encode as base32
     const buffer = crypto.randomBytes(20);
     return this.base32Encode(buffer);
+  }
+
+  /**
+   * Generate secret with QR code and backup codes
+   */
+  async generateSecretWithQR(email: string, issuer: string = 'MiniLMS'): Promise<{
+    secret: string;
+    qrCode: string;
+    backupCodes: string[];
+  }> {
+    const secret = this.generateSecret();
+    const otpAuthUrl = this.generateQRCodeUri(secret, email, issuer);
+    const qrCode = await QRCode.toDataURL(otpAuthUrl);
+    const backupCodes = this.generateBackupCodes();
+
+    return {
+      secret,
+      qrCode,
+      backupCodes,
+    };
+  }
+
+  /**
+   * Generate backup codes (8-digit codes)
+   */
+  generateBackupCodes(count: number = 10): string[] {
+    const codes: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const code = crypto.randomInt(0, 100000000).toString().padStart(8, '0');
+      codes.push(code);
+    }
+    return codes;
   }
 
   generateQRCodeUri(secret: string, email: string, issuer: string = 'MiniLMS'): string {
@@ -117,8 +150,12 @@ class TwoFactorService {
   }
 
   decryptSecret(encrypted: string): string {
+    // Backward-compatible: if secret isn't in "iv:ciphertext" format, treat it as plain.
+    if (!encrypted.includes(':')) return encrypted;
+
     const key = process.env.TWO_FACTOR_ENCRYPTION_KEY || process.env.JWT_ACCESS_SECRET || 'default-key';
     const [ivHex, encryptedData] = encrypted.split(':');
+    if (!ivHex || !encryptedData) return encrypted;
     const iv = Buffer.from(ivHex, 'hex');
     const decipher = crypto.createDecipheriv('aes-256-cbc', crypto.scryptSync(key, 'salt', 32), iv);
 

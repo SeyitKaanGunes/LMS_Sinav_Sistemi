@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   View,
   Text,
   ScrollView,
@@ -10,11 +11,14 @@ import {
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { api } from '@/lib/api';
 import { useLocale } from '@/context/LocaleContext';
+import { ThemeColors, useTheme } from '@/context/ThemeContext';
 
 export default function CourseDetailScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { t } = useLocale();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [course, setCourse] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [progressData, setProgressData] = useState<{ completed: number; total: number } | null>(null);
@@ -55,7 +59,7 @@ export default function CourseDetailScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -64,7 +68,14 @@ export default function CourseDetailScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: course.title }} />
+      <Stack.Screen
+        options={{
+          title: course.title,
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          headerTitleStyle: { color: colors.text },
+        }}
+      />
       <ScrollView style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>{course.title}</Text>
@@ -102,24 +113,37 @@ export default function CourseDetailScreen() {
             {/* Contents */}
             {module.contents?.length > 0 && (
               <View style={styles.items}>
-                {module.contents.map((content: any) => (
-                  <TouchableOpacity
-                    key={content.id}
-                    style={styles.item}
-                    onPress={() => router.push(`/content/${content.id}?moduleId=${module.id}`)}
-                  >
-                    <Text style={styles.itemIcon}>
-                      {content.type === 'VIDEO' ? '🎬' : '📄'}
-                    </Text>
-                    <View style={styles.itemContent}>
-                      <Text style={styles.itemTitle}>{content.title}</Text>
-                      <Text style={styles.itemType}>
-                        {content.type === 'VIDEO' ? t('video') : t('pdf')}
-                      </Text>
-                    </View>
-                    <Text style={styles.itemArrow}>→</Text>
-                  </TouchableOpacity>
-                ))}
+                {module.contents.map((content: any) => {
+                  const isVideo = content.type === 'VIDEO';
+                  const isScorm = content.type === 'SCORM';
+                  const icon = isVideo ? '🎬' : isScorm ? '📦' : '📄';
+                  const typeLabel = isVideo ? t('video') : isScorm ? t('scorm') : t('pdf');
+
+                  const handlePress = () => {
+                    if (isScorm) {
+                      const packageId = content.scormPackageId;
+                      if (!packageId) {
+                        Alert.alert('SCORM', 'SCORM paketi bulunamadı.');
+                        return;
+                      }
+                      router.push(`/scorm/${packageId}`);
+                      return;
+                    }
+
+                    router.push(`/content/${content.id}?moduleId=${module.id}`);
+                  };
+
+                  return (
+                    <TouchableOpacity key={content.id} style={styles.item} onPress={handlePress}>
+                      <Text style={styles.itemIcon}>{icon}</Text>
+                      <View style={styles.itemContent}>
+                        <Text style={styles.itemTitle}>{content.title}</Text>
+                        <Text style={styles.itemType}>{typeLabel}</Text>
+                      </View>
+                      <Text style={styles.itemArrow}>→</Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             )}
 
@@ -145,6 +169,28 @@ export default function CourseDetailScreen() {
                 ))}
               </View>
             )}
+
+            {/* H5P */}
+            {module.h5pContents?.length > 0 && (
+              <View style={styles.items}>
+                {module.h5pContents.map((h5p: any) => (
+                  <TouchableOpacity
+                    key={h5p.id}
+                    style={styles.item}
+                    onPress={() => router.push(`/h5p/${h5p.id}`)}
+                  >
+                    <Text style={styles.itemIcon}>🧩</Text>
+                    <View style={styles.itemContent}>
+                      <Text style={styles.itemTitle}>{h5p.title}</Text>
+                      <Text style={styles.itemType}>
+                        H5P • {h5p.libraryName} {h5p.majorVersion}.{h5p.minorVersion}
+                      </Text>
+                    </View>
+                    <Text style={styles.itemArrow}></Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
           </View>
         ))}
 
@@ -158,36 +204,37 @@ export default function CourseDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: colors.background,
   },
   header: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.surface,
     padding: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#e5e7eb',
+    borderBottomColor: colors.border,
   },
   title: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: '#111827',
+    color: colors.text,
     marginBottom: 8,
   },
   description: {
     fontSize: 14,
-    color: '#6b7280',
+    color: colors.textMuted,
     marginBottom: 8,
   },
   instructor: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: colors.textMuted,
   },
   progressContainer: {
     marginTop: 16,
@@ -199,33 +246,36 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   progressText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#111827',
+    color: colors.text,
   },
   progressBar: {
     height: 6,
-    backgroundColor: '#e5e7eb',
+    backgroundColor: colors.divider,
     borderRadius: 3,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.primary,
     borderRadius: 3,
   },
   module: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.card,
     marginTop: 16,
     padding: 16,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
   },
   moduleTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
+    color: colors.text,
     marginBottom: 12,
   },
   items: {
@@ -234,9 +284,11 @@ const styles = StyleSheet.create({
   item: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.surfaceVariant,
     padding: 12,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   itemIcon: {
     fontSize: 20,
@@ -248,22 +300,22 @@ const styles = StyleSheet.create({
   itemTitle: {
     fontSize: 14,
     fontWeight: '500',
-    color: '#111827',
+    color: colors.text,
   },
   itemType: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   itemArrow: {
     fontSize: 16,
-    color: '#9ca3af',
+    color: colors.textMuted,
   },
   empty: {
     padding: 32,
     alignItems: 'center',
   },
   emptyText: {
-    color: '#6b7280',
+    color: colors.textMuted,
     fontSize: 16,
   },
 });

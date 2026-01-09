@@ -5,18 +5,24 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useLocale } from '@/context/LocaleContext';
 import { api } from '@/lib/api';
+import HotspotImageEditor from '@/components/HotspotImageEditor';
+import FormulaEditor from '@/components/FormulaEditor';
+import VariableManager from '@/components/VariableManager';
 import Modal from '@/components/Modal';
 import LoadingSpinner from '@/components/LoadingSpinner';
 
 const QUESTION_TYPES = [
-  { value: 'SINGLE_CHOICE', label: 'Tek Seçim' },
-  { value: 'MULTI_CHOICE', label: 'Çoklu Seçim' },
+  { value: 'SINGLE_CHOICE', label: 'Tek Seçenek' },
+  { value: 'MULTI_CHOICE', label: 'Çoklu Seçenek' },
   { value: 'TRUE_FALSE', label: 'Doğru/Yanlış' },
   { value: 'FILL_BLANK', label: 'Boşluk Doldurma' },
   { value: 'SHORT_ANSWER', label: 'Kısa Cevap' },
   { value: 'MATCHING', label: 'Eşleştirme' },
   { value: 'ORDERING', label: 'Sıralama' },
   { value: 'LONG_ANSWER', label: 'Uzun Cevap' },
+  { value: 'FILE_UPLOAD', label: 'Dosya Yükleme' },
+  { value: 'CALCULATION', label: 'Hesaplama' },
+  { value: 'HOTSPOT', label: 'Hotspot (Görsel)' },
 ];
 
 export default function QuizEditPage() {
@@ -35,6 +41,27 @@ export default function QuizEditPage() {
     points: 10,
     matchingPairs: [{ left: '', right: '' }, { left: '', right: '' }, { left: '', right: '' }],
     orderingItems: ['', '', '', ''],
+    fileUpload: {
+      instructions: '',
+      allowedFileTypes: ['pdf', 'docx', 'jpg', 'png'],
+      maxFileSizeMB: 10,
+      maxFiles: 1,
+    },
+    calculation: {
+      formula: '',
+      variables: {},
+      tolerance: 0.01,
+      decimalPlaces: 2,
+      unit: '',
+    },
+    hotspot: {
+      imageUrl: '',
+      hotspots: [],
+      correctHotspots: [],
+      imageWidth: 800,
+      imageHeight: 600,
+      isMultiple: false,
+    },
   });
 
   useEffect(() => {
@@ -86,6 +113,33 @@ export default function QuizEditPage() {
       } else if (newQuestion.type === 'LONG_ANSWER') {
         // Answer can be empty or a sample answer for reference
         answer = newQuestion.answer || '';
+      } else if (newQuestion.type === 'FILE_UPLOAD') {
+        // Store file upload configuration in answer field
+        answer = {
+          instructions: newQuestion.fileUpload.instructions,
+          allowedFileTypes: newQuestion.fileUpload.allowedFileTypes,
+          maxFileSizeMB: newQuestion.fileUpload.maxFileSizeMB,
+          maxFiles: newQuestion.fileUpload.maxFiles,
+        };
+      } else if (newQuestion.type === 'CALCULATION') {
+        // Store calculation configuration
+        answer = {
+          formula: newQuestion.calculation.formula,
+          variables: newQuestion.calculation.variables,
+          tolerance: newQuestion.calculation.tolerance,
+          decimalPlaces: newQuestion.calculation.decimalPlaces,
+          unit: newQuestion.calculation.unit,
+        };
+      } else if (newQuestion.type === 'HOTSPOT') {
+        // Store hotspot configuration
+        answer = {
+          imageUrl: newQuestion.hotspot.imageUrl,
+          hotspots: newQuestion.hotspot.hotspots,
+          correctHotspots: newQuestion.hotspot.correctHotspots,
+          imageWidth: newQuestion.hotspot.imageWidth,
+          imageHeight: newQuestion.hotspot.imageHeight,
+          isMultiple: newQuestion.hotspot.isMultiple,
+        };
       }
 
       await api.addQuestion(id as string, {
@@ -105,6 +159,27 @@ export default function QuizEditPage() {
         points: 10,
         matchingPairs: [{ left: '', right: '' }, { left: '', right: '' }, { left: '', right: '' }],
         orderingItems: ['', '', '', ''],
+        fileUpload: {
+          instructions: '',
+          allowedFileTypes: ['pdf', 'docx', 'jpg', 'png'],
+          maxFileSizeMB: 10,
+          maxFiles: 1,
+        },
+        calculation: {
+          formula: '',
+          variables: {},
+          tolerance: 0.01,
+          decimalPlaces: 2,
+          unit: '',
+        },
+        hotspot: {
+          imageUrl: '',
+          hotspots: [],
+          correctHotspots: [],
+          imageWidth: 800,
+          imageHeight: 600,
+          isMultiple: false,
+        },
       });
       loadQuiz();
     } catch (error) {
@@ -341,7 +416,325 @@ export default function QuizEditPage() {
             </div>
           )}
 
-          {newQuestion.type !== 'MATCHING' && newQuestion.type !== 'ORDERING' && (
+          {newQuestion.type === 'FILE_UPLOAD' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label">Öğrenci Talimatları</label>
+                <textarea
+                  value={newQuestion.fileUpload.instructions}
+                  onChange={(e) => setNewQuestion({
+                    ...newQuestion,
+                    fileUpload: { ...newQuestion.fileUpload, instructions: e.target.value }
+                  })}
+                  className="input"
+                  rows={2}
+                  placeholder="Örn: Proje raporunuzu PDF formatında yükleyin"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="label">İzin Verilen Dosya Tipleri</label>
+                <div className="flex flex-wrap gap-2">
+                  {['pdf', 'docx', 'doc', 'jpg', 'jpeg', 'png', 'txt'].map(type => (
+                    <label key={type} className="flex items-center space-x-2">
+                      <input
+                        type="checkbox"
+                        checked={newQuestion.fileUpload.allowedFileTypes.includes(type)}
+                        onChange={(e) => {
+                          const types = e.target.checked
+                            ? [...newQuestion.fileUpload.allowedFileTypes, type]
+                            : newQuestion.fileUpload.allowedFileTypes.filter(t => t !== type);
+                          setNewQuestion({
+                            ...newQuestion,
+                            fileUpload: { ...newQuestion.fileUpload, allowedFileTypes: types }
+                          });
+                        }}
+                        className="rounded"
+                      />
+                      <span className="text-sm">.{type}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Maksimum Dosya Boyutu (MB)</label>
+                  <input
+                    type="number"
+                    value={newQuestion.fileUpload.maxFileSizeMB}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      fileUpload: { ...newQuestion.fileUpload, maxFileSizeMB: parseInt(e.target.value) }
+                    })}
+                    className="input"
+                    min={1}
+                    max={50}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="label">Maksimum Dosya Sayısı</label>
+                  <input
+                    type="number"
+                    value={newQuestion.fileUpload.maxFiles}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      fileUpload: { ...newQuestion.fileUpload, maxFiles: parseInt(e.target.value) }
+                    })}
+                    className="input"
+                    min={1}
+                    max={10}
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="bg-yellow-50 dark:bg-yellow-900/20 p-3 rounded-md">
+                <p className="text-sm text-yellow-800 dark:text-yellow-200">
+                  💡 FILE_UPLOAD soruları manuel puanlama gerektirir. Öğrenciler dosya yükledikten sonra instructor puanlama yapmalıdır.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* CALCULATION Question */}
+          {newQuestion.type === 'CALCULATION' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label mb-2">Formül *</label>
+                <FormulaEditor
+                  value={newQuestion.calculation.formula}
+                  variables={Object.keys(newQuestion.calculation.variables)}
+                  onChange={(formula) => setNewQuestion({
+                    ...newQuestion,
+                    calculation: { ...newQuestion.calculation, formula }
+                  })}
+                />
+              </div>
+
+              <div>
+                <label className="label mb-2">Değişkenler</label>
+                <VariableManager
+                  variables={newQuestion.calculation.variables}
+                  onChange={(variables) => setNewQuestion({
+                    ...newQuestion,
+                    calculation: { ...newQuestion.calculation, variables }
+                  })}
+                />
+              </div>
+
+              <div className="bg-gray-50 dark:bg-gray-800 p-3 rounded" style={{ display: 'none' }}>
+                {/* Old variable manager - kept for compatibility */}
+                <label className="label">Değişkenler (Legacy)</label>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const varName = prompt('Değişken adı (örn: x, y):');
+                      if (varName && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(varName)) {
+                        setNewQuestion({
+                          ...newQuestion,
+                          calculation: {
+                            ...newQuestion.calculation,
+                            variables: {
+                              ...newQuestion.calculation.variables,
+                              [varName]: { min: 1, max: 10 }
+                            }
+                          }
+                        });
+                      }
+                    }}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    + Değişken Ekle
+                  </button>
+
+                  {Object.entries(newQuestion.calculation.variables).map(([varName, range]: [string, any]) => (
+                    <div key={varName} className="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 p-2 rounded">
+                      <span className="font-mono font-semibold">{varName}:</span>
+                      <input
+                        type="number"
+                        value={range.min}
+                        onChange={(e) => {
+                          const vars = { ...newQuestion.calculation.variables };
+                          vars[varName] = { ...vars[varName], min: parseFloat(e.target.value) };
+                          setNewQuestion({
+                            ...newQuestion,
+                            calculation: { ...newQuestion.calculation, variables: vars }
+                          });
+                        }}
+                        className="input w-20"
+                        placeholder="Min"
+                      />
+                      <span>-</span>
+                      <input
+                        type="number"
+                        value={range.max}
+                        onChange={(e) => {
+                          const vars = { ...newQuestion.calculation.variables };
+                          vars[varName] = { ...vars[varName], max: parseFloat(e.target.value) };
+                          setNewQuestion({
+                            ...newQuestion,
+                            calculation: { ...newQuestion.calculation, variables: vars }
+                          });
+                        }}
+                        className="input w-20"
+                        placeholder="Max"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const vars = { ...newQuestion.calculation.variables };
+                          delete vars[varName];
+                          setNewQuestion({
+                            ...newQuestion,
+                            calculation: { ...newQuestion.calculation, variables: vars }
+                          });
+                        }}
+                        className="btn btn-danger btn-sm"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Hata Payı (Tolerance)</label>
+                  <input
+                    type="number"
+                    step="0.001"
+                    value={newQuestion.calculation.tolerance}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      calculation: { ...newQuestion.calculation, tolerance: parseFloat(e.target.value) }
+                    })}
+                    className="input"
+                    min={0}
+                    max={1}
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    0.01 = %1, 0.05 = %5
+                  </p>
+                </div>
+
+                <div>
+                  <label className="label">Ondalık Basamak</label>
+                  <input
+                    type="number"
+                    value={newQuestion.calculation.decimalPlaces}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      calculation: { ...newQuestion.calculation, decimalPlaces: parseInt(e.target.value) }
+                    })}
+                    className="input"
+                    min={0}
+                    max={10}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="label">Birim (opsiyonel)</label>
+                <input
+                  type="text"
+                  value={newQuestion.calculation.unit}
+                  onChange={(e) => setNewQuestion({
+                    ...newQuestion,
+                    calculation: { ...newQuestion.calculation, unit: e.target.value }
+                  })}
+                  className="input"
+                  placeholder="Örn: cm, kg, m/s"
+                />
+              </div>
+
+              <div className="bg-blue-50 dark:bg-blue-900/20 p-3 rounded-md">
+                <p className="text-sm text-blue-800 dark:text-blue-200">
+                  💡 Her öğrenciye farklı rastgele değerler gösterilir. Formül bu değerlerle otomatik hesaplanır.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* HOTSPOT Question */}
+          {newQuestion.type === 'HOTSPOT' && (
+            <div className="space-y-4">
+              <div>
+                <label className="label">Görsel URL *</label>
+                <input
+                  type="text"
+                  value={newQuestion.hotspot.imageUrl}
+                  onChange={(e) => setNewQuestion({
+                    ...newQuestion,
+                    hotspot: { ...newQuestion.hotspot, imageUrl: e.target.value }
+                  })}
+                  className="input"
+                  placeholder="https://example.com/image.png"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="label">Görsel Genişliği (px)</label>
+                  <input
+                    type="number"
+                    value={newQuestion.hotspot.imageWidth}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      hotspot: { ...newQuestion.hotspot, imageWidth: parseInt(e.target.value) }
+                    })}
+                    className="input"
+                    min={100}
+                  />
+                </div>
+                <div>
+                  <label className="label">Görsel Yüksekliği (px)</label>
+                  <input
+                    type="number"
+                    value={newQuestion.hotspot.imageHeight}
+                    onChange={(e) => setNewQuestion({
+                      ...newQuestion,
+                      hotspot: { ...newQuestion.hotspot, imageHeight: parseInt(e.target.value) }
+                    })}
+                    className="input"
+                    min={100}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="isMultiple"
+                  checked={newQuestion.hotspot.isMultiple}
+                  onChange={(e) => setNewQuestion({
+                    ...newQuestion,
+                    hotspot: { ...newQuestion.hotspot, isMultiple: e.target.checked }
+                  })}
+                />
+                <label htmlFor="isMultiple" className="text-sm">
+                  Çoklu Seçim (birden fazla doğru cevap)
+                </label>
+              </div>
+
+              <div className="bg-yellow-50 dark:bg-yellow-900/20 p-3 rounded-md">
+                <p className="text-sm text-yellow-800 dark:text-yellow-200">
+                  💡 Hotspot Questions basit implementasyon: JSON formatında hotspot koordinatları ve doğru cevaplar girilmelidir.
+                </p>
+                <p className="text-xs text-yellow-700 dark:text-yellow-300 mt-2">
+                  Örnek: {`{"hotspots":[{"x":100,"y":150,"radius":20,"label":"A"}],"correctHotspots":["A"]}`}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {newQuestion.type !== 'MATCHING' && newQuestion.type !== 'ORDERING' && newQuestion.type !== 'FILE_UPLOAD' && newQuestion.type !== 'CALCULATION' && newQuestion.type !== 'HOTSPOT' && (
             <div>
               <label className="label">
                 {newQuestion.type === 'LONG_ANSWER' ? 'Örnek Cevap (Opsiyonel)' : t('correctAnswer')}

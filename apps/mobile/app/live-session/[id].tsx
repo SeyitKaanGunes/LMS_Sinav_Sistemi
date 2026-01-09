@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     View,
     Text,
@@ -11,6 +11,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { api } from '@/lib/api';
+import { ThemeColors, useTheme } from '@/context/ThemeContext';
 
 interface SessionDetail {
     id: string;
@@ -42,6 +43,8 @@ export default function LiveSessionDetailScreen() {
     const params = useLocalSearchParams();
     const router = useRouter();
     const sessionId = params.id as string;
+    const { colors } = useTheme();
+    const styles = useMemo(() => createStyles(colors), [colors]);
 
     const [session, setSession] = useState<SessionDetail | null>(null);
     const [loading, setLoading] = useState(true);
@@ -81,7 +84,7 @@ export default function LiveSessionDetailScreen() {
     if (loading) {
         return (
             <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color="#3b82f6" />
+                <ActivityIndicator size="large" color={colors.primary} />
             </View>
         );
     }
@@ -223,26 +226,24 @@ export default function LiveSessionDetailScreen() {
     );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (colors: ThemeColors) => StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#f9fafb',
+        backgroundColor: colors.background,
     },
     loadingContainer: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
+        backgroundColor: colors.background,
     },
     card: {
-        backgroundColor: '#fff',
+        backgroundColor: colors.card,
         margin: 16,
         padding: 16,
         borderRadius: 12,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 4,
-        elevation: 3,
+        borderWidth: 1,
+        borderColor: colors.border,
     },
     header: {
         marginBottom: 16,
@@ -250,7 +251,7 @@ const styles = StyleSheet.create({
     title: {
         fontSize: 20,
         fontWeight: '700',
-        color: '#111827',
+        color: colors.text,
         marginBottom: 8,
     },
     statusBadge: {
@@ -265,7 +266,7 @@ const styles = StyleSheet.create({
     },
     description: {
         fontSize: 16,
-        color: '#6b7280',
+        color: colors.textMuted,
         marginBottom: 16,
     },
     infoSection: {
@@ -277,12 +278,12 @@ const styles = StyleSheet.create({
     },
     infoLabel: {
         fontSize: 14,
-        color: '#9ca3af',
+        color: colors.textMuted,
         width: 100,
     },
     infoValue: {
         fontSize: 14,
-        color: '#111827',
+        color: colors.text,
         fontWeight: '600',
         flex: 1,
     },
@@ -299,12 +300,12 @@ const styles = StyleSheet.create({
     sectionTitle: {
         fontSize: 18,
         fontWeight: '700',
-        color: '#111827',
+        color: colors.text,
         marginBottom: 12,
     },
     emptyText: {
         fontSize: 14,
-        color: '#9ca3af',
+        color: colors.textMuted,
         textAlign: 'center',
         paddingVertical: 12,
     },
@@ -314,21 +315,21 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 12,
         borderBottomWidth: 1,
-        borderBottomColor: '#f3f4f6',
+        borderBottomColor: colors.divider,
     },
     participantName: {
         fontSize: 16,
         fontWeight: '600',
-        color: '#111827',
+        color: colors.text,
     },
     participantTime: {
         fontSize: 12,
-        color: '#9ca3af',
+        color: colors.textMuted,
         marginTop: 2,
     },
     activeStatus: {
         fontSize: 14,
-        color: '#22c55e',
+        color: colors.success,
         fontWeight: '600',
     },
     webViewContainer: {
@@ -337,7 +338,7 @@ const styles = StyleSheet.create({
     webViewHeader: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: '#3b82f6',
+        backgroundColor: colors.primary,
         paddingHorizontal: 16,
         paddingVertical: 12,
     },
@@ -345,12 +346,12 @@ const styles = StyleSheet.create({
         padding: 4,
     },
     closeButtonText: {
-        color: '#fff',
+        color: colors.onPrimary,
         fontSize: 16,
         fontWeight: '600',
     },
     webViewTitle: {
-        color: '#fff',
+        color: colors.onPrimary,
         fontSize: 16,
         fontWeight: '600',
         marginLeft: 12,

@@ -78,7 +78,7 @@ export default function ProctoringAdminPage() {
     setError('');
 
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const headers = { Authorization: `Bearer ${token}` };
       const baseUrl = process.env.NEXT_PUBLIC_API_URL;
 
@@ -112,7 +112,7 @@ export default function ProctoringAdminPage() {
   const handleVerify = async (id: string, status: 'VERIFIED' | 'FAILED') => {
     setVerifyingId(id);
     try {
-      const token = localStorage.getItem('token');
+      const token = localStorage.getItem('accessToken') || localStorage.getItem('token');
       const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/proctoring/identity/${id}/verify`, {
         method: 'PATCH',
         headers: {

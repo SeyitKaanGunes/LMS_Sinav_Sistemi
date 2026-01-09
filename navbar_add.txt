@@ -1,0 +1,14 @@
+              <Link
+                href="/courses"
+                className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+              >
+                {t('courses')}
+              </Link>
+              {!isStudent && (
+                <Link
+                  href="/omr"
+                  className="text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400"
+                >
+                  📷 OMR
+                </Link>
+              )}

@@ -20,6 +20,7 @@ export default function CoursesPage() {
   const [newCourse, setNewCourse] = useState({ title: '', description: '' });
   const [creating, setCreating] = useState(false);
   const [duplicating, setDuplicating] = useState<string | null>(null);
+  const [enrollingMap, setEnrollingMap] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     loadCourses();
@@ -96,11 +97,16 @@ export default function CoursesPage() {
   };
 
   const handleEnroll = async (courseId: string) => {
+    setEnrollingMap(prev => ({ ...prev, [courseId]: true }));
     try {
       await api.enrollCourse(courseId);
+      // alert(t('enrollSuccess') || 'Successfully enrolled');
       loadCourses();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to enroll:', error);
+      alert(error.message || 'Failed to enroll');
+    } finally {
+      setEnrollingMap(prev => ({ ...prev, [courseId]: false }));
     }
   };
 
@@ -183,9 +189,10 @@ export default function CoursesPage() {
                 </p>
                 <button
                   onClick={() => handleEnroll(course.id)}
-                  className="btn btn-primary text-sm mt-3"
+                  disabled={enrollingMap[course.id]}
+                  className="btn btn-primary text-sm mt-3 disabled:opacity-50"
                 >
-                  {t('enroll')}
+                  {enrollingMap[course.id] ? (t('loading') || 'Loading...') : t('enroll')}
                 </button>
               </div>
             ))}

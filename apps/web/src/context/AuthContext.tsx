@@ -13,7 +13,8 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<any>;
+  loginWithGoogle?: (credential: string) => Promise<any>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   isInstructor: boolean;
@@ -48,6 +49,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (email: string, password: string) => {
     const data = await api.login(email, password);
     setUser(data.user);
+    return data;
+  };
+
+  const loginWithGoogle = async (credential: string) => {
+    const data = await api.googleLogin(credential);
+    if (data.user) {
+      setUser(data.user);
+    }
+    return data;
   };
 
   const logout = async () => {
@@ -66,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, logout, isAdmin, isInstructor, isAssistant, isStudent, isGuest, canManageContent, canCreateCourse, canTakeQuizzes }}
+      value={{ user, loading, login, loginWithGoogle, logout, isAdmin, isInstructor, isAssistant, isStudent, isGuest, canManageContent, canCreateCourse, canTakeQuizzes }}
     >
       {children}
     </AuthContext.Provider>

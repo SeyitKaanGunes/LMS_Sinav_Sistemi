@@ -1,0 +1,38 @@
+model AuditLog {
+  id          String   @id @default(uuid())
+  userId      String?  @map("user_id")
+  action      String   // LOGIN, LOGOUT, CREATE_QUIZ, DELETE_USER, etc.
+  resource    String   // users, quizzes, courses, etc.
+  resourceId  String?  @map("resource_id")
+  ipAddress   String?  @map("ip_address")
+  userAgent   String?  @map("user_agent")
+  details     Json?    // Additional context
+  success     Boolean  @default(true)
+  
+  createdAt DateTime @default(now()) @map("created_at")
+  
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  
+  @@index([userId])
+  @@index([action])
+  @@index([resource])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model UserConsent {
+  id            String   @id @default(uuid())
+  userId        String   @map("user_id")
+  consentType   String   @map("consent_type") // PRIVACY_POLICY, TERMS_OF_SERVICE, DATA_PROCESSING
+  consented     Boolean  @default(true)
+  consentedAt   DateTime @default(now()) @map("consented_at")
+  revokedAt     DateTime? @map("revoked_at")
+  ipAddress     String?   @map("ip_address")
+  userAgent     String?   @map("user_agent")
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([consentType])
+  @@map("user_consents")
+}

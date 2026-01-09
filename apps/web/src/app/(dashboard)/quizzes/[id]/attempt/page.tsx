@@ -6,9 +6,11 @@ import { useAuth } from '@/context/AuthContext';
 import { useLocale } from '@/context/LocaleContext';
 import { api } from '@/lib/api';
 import LoadingSpinner from '@/components/LoadingSpinner';
+import HotspotViewer from '@/components/HotspotViewer';
 import { useExamMode } from '@/hooks/useExamMode';
 import { ExamModeBanner } from '@/components/ExamModeBanner';
 import { ProctoringProvider, ProctoringOverlay, ProctoringSettings, IdentityVerification } from '@/components/proctoring';
+import QuestionRenderer from '@/components/QuestionRenderer';
 
 export default function QuizAttemptPage() {
   const { id } = useParams();
@@ -27,6 +29,8 @@ export default function QuizAttemptPage() {
   const [result, setResult] = useState<any>(null);
   const [examModeEnabled, setExamModeEnabled] = useState(false);
   const [allowedDomains, setAllowedDomains] = useState<string[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState<Record<string, boolean>>({});
+  const [uploadedFiles, setUploadedFiles] = useState<Record<string, any[]>>({});
 
   // Proctoring state
   const [proctoringEnabled, setProctoringEnabled] = useState(false);
@@ -131,9 +135,42 @@ export default function QuizAttemptPage() {
     }
   };
 
-  const handleAnswerChange = (questionId: string, answer: any) => {
+  const handleAnswerChange = useCallback((questionId: string, answer: any) => {
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
-  };
+  }, []);
+
+  const handleFileUpload = useCallback(async (questionId: string, files: FileList) => {
+    if (!attempt) return;
+
+    setUploadingFiles(prev => ({ ...prev, [questionId]: true }));
+
+    try {
+      // Create a temporary answer to get answerId
+      // First, we need to submit with empty files to create the answer record
+      const fileArray = Array.from(files);
+
+      // For now, store files in state and upload on submit
+      // Or upload immediately if we have an answerId
+      const uploadedFileData = await api.uploadAnswerFiles(
+        attempt.id,
+        questionId, // Use questionId as answerId for now
+        fileArray
+      );
+
+      setUploadedFiles(prev => ({
+        ...prev,
+        [questionId]: uploadedFileData.files
+      }));
+
+      // Update answer with file metadata
+      // We call setAnswers directly to avoid dependency on handleAnswerChange if it wasn't stable
+      setAnswers((prev) => ({ ...prev, [questionId]: { files: uploadedFileData.files } }));
+    } catch (error: any) {
+      alert('Dosya yükleme hatası: ' + (error.message || 'Bilinmeyen hata'));
+    } finally {
+      setUploadingFiles(prev => ({ ...prev, [questionId]: false }));
+    }
+  }, [attempt]);
 
   const handleSubmit = useCallback(async () => {
     if (submitting || result) return;
@@ -173,7 +210,7 @@ export default function QuizAttemptPage() {
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/proctoring/identity/${attempt.id}`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Authorization': `Bearer ${api.getToken() || ''}`,
         },
         body: formData,
       });
@@ -187,7 +224,9 @@ export default function QuizAttemptPage() {
 
       // Store the face capture URL for face recognition during exam
       if (data.verification?.faceCaptureUrl) {
-        setReferenceFaceUrl(`${process.env.NEXT_PUBLIC_API_URL}${data.verification.faceCaptureUrl}`);
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+        const baseUrl = apiUrl.replace(/\/api$/, '');
+        setReferenceFaceUrl(`${baseUrl}${data.verification.faceCaptureUrl}`);
       }
 
       setIdentityVerified(true);
@@ -231,13 +270,40 @@ export default function QuizAttemptPage() {
   }
 
   if (error) {
+    const quizId = id;
     return (
       <div className="card text-center py-12">
         <p className="text-red-600 dark:text-red-400 mb-4">{error}</p>
         {error.includes('SEB') && (
-          <p className="text-gray-500 dark:text-gray-400 text-sm">
-            {t('sebRequiredMessage')}
-          </p>
+          <>
+            <p className="text-gray-500 dark:text-gray-400 text-sm mb-4">
+              {t('sebRequiredMessage')}
+            </p>
+            <button
+              onClick={async () => {
+                try {
+                  const blob = await api.downloadSebConfig(quizId as string);
+                  const url = window.URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `quiz-${quizId}-seb-config.seb`;
+                  document.body.appendChild(a);
+                  a.click();
+                  window.URL.revokeObjectURL(url);
+                  document.body.removeChild(a);
+                } catch (err) {
+                  console.error('SEB config download failed:', err);
+                  alert('SEB config indirilemedi');
+                }
+              }}
+              className="btn btn-primary mb-4"
+            >
+              📥 SEB Config İndir
+            </button>
+            <p className="text-xs text-gray-400 mb-4">
+              İndirilen .seb dosyasını çift tıklayarak Safe Exam Browser'ı açın
+            </p>
+          </>
         )}
         <button
           onClick={() => router.back()}
@@ -290,8 +356,8 @@ export default function QuizAttemptPage() {
     );
   }
 
-  // Proctoring wrapper component
-  const QuizContent = () => (
+  // Main quiz content JSX
+  const quizContent = (
     <div className="max-w-3xl mx-auto">
       {/* Exam Mode Banner */}
       {examModeEnabled && (
@@ -323,7 +389,8 @@ export default function QuizAttemptPage() {
       {proctoringEnabled && attempt && (
         <ProctoringOverlay
           attemptId={attempt.id}
-          quizId={quiz?.id}
+          quizId={id as string}
+          settings={proctoringSettings}
           referenceFaceUrl={referenceFaceUrl}
           onReady={() => setProctoringReady(true)}
           onError={(err) => setError(`Gozetim hatasi: ${err}`)}
@@ -362,101 +429,15 @@ export default function QuizAttemptPage() {
                 <p className="text-gray-900 dark:text-white mb-4">
                   {question.prompt}
                 </p>
-
-                {/* Single Choice */}
-                {question.type === 'SINGLE_CHOICE' && question.options && (
-                  <div className="space-y-2">
-                    {question.options.map((opt: string, i: number) => (
-                      <label
-                        key={i}
-                        className={`flex items-center p-3 border rounded-lg cursor-pointer transition ${
-                          answers[question.id] === opt
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                            : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={question.id}
-                          value={opt}
-                          checked={answers[question.id] === opt}
-                          onChange={() => handleAnswerChange(question.id, opt)}
-                          className="mr-3"
-                        />
-                        <span className="text-gray-700 dark:text-gray-300">{opt}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-
-                {/* Multi Choice */}
-                {question.type === 'MULTI_CHOICE' && question.options && (
-                  <div className="space-y-2">
-                    {question.options.map((opt: string, i: number) => (
-                      <label
-                        key={i}
-                        className={`flex items-center p-3 border rounded-lg cursor-pointer transition ${
-                          (answers[question.id] || []).includes(opt)
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                            : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={(answers[question.id] || []).includes(opt)}
-                          onChange={(e) => {
-                            const current = answers[question.id] || [];
-                            if (e.target.checked) {
-                              handleAnswerChange(question.id, [...current, opt]);
-                            } else {
-                              handleAnswerChange(question.id, current.filter((a: string) => a !== opt));
-                            }
-                          }}
-                          className="mr-3"
-                        />
-                        <span className="text-gray-700 dark:text-gray-300">{opt}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-
-                {/* True/False */}
-                {question.type === 'TRUE_FALSE' && (
-                  <div className="flex space-x-4">
-                    {[true, false].map((val) => (
-                      <label
-                        key={String(val)}
-                        className={`flex-1 p-3 border rounded-lg cursor-pointer text-center transition ${
-                          answers[question.id] === val
-                            ? 'border-blue-500 bg-blue-50 dark:bg-blue-900/20'
-                            : 'border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700/50'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name={question.id}
-                          checked={answers[question.id] === val}
-                          onChange={() => handleAnswerChange(question.id, val)}
-                          className="sr-only"
-                        />
-                        <span className="text-gray-700 dark:text-gray-300">
-                          {val ? t('yes') : t('no')}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-
-                {/* Fill Blank / Short Answer */}
-                {(question.type === 'FILL_BLANK' || question.type === 'SHORT_ANSWER') && (
-                  <input
-                    type="text"
-                    value={answers[question.id] || ''}
-                    onChange={(e) => handleAnswerChange(question.id, e.target.value)}
-                    className="input"
-                    placeholder="Cevabınızı yazın..."
-                  />
-                )}
+                <QuestionRenderer
+                  question={question}
+                  answer={answers[question.id] || null} // Pass null if undefined to ensure controlled input
+                  onAnswerChange={handleAnswerChange}
+                  onFileUpload={handleFileUpload}
+                  uploadingFiles={uploadingFiles[question.id]}
+                  uploadedFiles={uploadedFiles[question.id]}
+                  t={t as any}
+                />
               </div>
             </div>
           </div>
@@ -480,10 +461,10 @@ export default function QuizAttemptPage() {
   if (proctoringEnabled) {
     return (
       <ProctoringProvider>
-        <QuizContent />
+        {quizContent}
       </ProctoringProvider>
     );
   }
 
-  return <QuizContent />;
+  return quizContent;
 }

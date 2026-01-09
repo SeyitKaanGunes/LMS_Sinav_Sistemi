@@ -16,6 +16,7 @@ import { csrfTokenMiddleware, csrfProtectionMiddleware, getCsrfToken } from '../
 import { registerSchema, loginSchema, refreshSchema } from '../validators/auth.validator';
 import { emailService } from '../services/email.service';
 import { twoFactorService } from '../services/twoFactor.service';
+import { LdapService } from '../services/ldap.service';
 import jwt from 'jsonwebtoken';
 
 // Helper: Generate verification token
@@ -172,27 +173,36 @@ router.post('/login', csrfTokenMiddleware, async (req: Request, res: Response, n
   try {
     const data = loginSchema.parse(req.body);
 
-    const user = await prisma.user.findUnique({
+    // 1. Try to find local user first
+    let user = await prisma.user.findUnique({
       where: { email: data.email },
     });
 
-    if (!user) {
-      throw new AppError(401, 'Invalid credentials');
-    }
+    if (user && !user.isLdapUser) {
+      // Local user - authenticate with password hash
+      if (!user.passwordHash) {
+        throw new AppError(401, 'Please use Google login for this account');
+      }
 
-    // For OAuth users without password
-    if (!user.passwordHash) {
-      throw new AppError(401, 'Please use Google login for this account');
-    }
+      const validPassword = await bcrypt.compare(data.password, user.passwordHash);
+      if (!validPassword) {
+        throw new AppError(401, 'Invalid credentials');
+      }
 
-    const validPassword = await bcrypt.compare(data.password, user.passwordHash);
-    if (!validPassword) {
-      throw new AppError(401, 'Invalid credentials');
-    }
+      // Check if email is verified
+      if (!user.emailVerified) {
+        throw new AppError(403, 'Lütfen önce email adresinizi doğrulayın. Doğrulama maili gelen kutunuzda olmalı.');
+      }
+    } else {
+      // 2. Try LDAP authentication (if no local user found OR user is LDAP user)
+      const ldapService = new LdapService();
+      const ldapUser = await ldapService.authenticate(data.email, data.password);
 
-    // Check if email is verified
-    if (!user.emailVerified) {
-      throw new AppError(403, 'Lütfen önce email adresinizi doğrulayın. Doğrulama maili gelen kutunuzda olmalı.');
+      if (!ldapUser) {
+        throw new AppError(401, 'Invalid credentials');
+      }
+
+      user = ldapUser;
     }
 
     // Check if 2FA is enabled
@@ -224,10 +234,110 @@ router.post('/login', csrfTokenMiddleware, async (req: Request, res: Response, n
       },
     });
 
-    await logAudit('USER_LOGIN', user.id, { email: user.email });
+    await logAudit('USER_LOGIN', user.id, { email: user.email, authMethod: user.isLdapUser ? 'LDAP' : 'LOCAL' });
 
     res.json({
       accessToken,
+      refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        emailVerified: user.emailVerified,
+        twoFactorEnabled: user.twoFactorEnabled,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// POST /api/auth/google/mobile - Handle Google OAuth from mobile app
+router.post('/google/mobile', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { accessToken, userInfo } = req.body;
+
+    if (!accessToken || !userInfo) {
+      throw new AppError(400, 'Access token and user info are required');
+    }
+
+    // Verify the Google access token by fetching user info
+    const googleResponse = await fetch('https://www.googleapis.com/userinfo/v2/me', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    if (!googleResponse.ok) {
+      throw new AppError(401, 'Invalid Google access token');
+    }
+
+    const googleUser = await googleResponse.json();
+
+    // Check if user exists
+    let user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: googleUser.email },
+          { googleId: googleUser.id },
+        ],
+      },
+    });
+
+    if (!user) {
+      // Create new user with Google info
+      user = await prisma.user.create({
+        data: {
+          email: googleUser.email,
+          name: googleUser.name || googleUser.email.split('@')[0],
+          googleId: googleUser.id,
+          emailVerified: true, // Google accounts are already verified
+          role: 'STUDENT',
+          passwordHash: '', // No password for Google users
+        },
+      });
+
+      await logAudit('USER_REGISTERED', user.id, { email: user.email, authMethod: 'GOOGLE' });
+    } else if (!user.googleId) {
+      // Link Google account to existing user
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { googleId: googleUser.id },
+      });
+    }
+
+    // Check 2FA
+    if (user.twoFactorEnabled && user.twoFactorSecret) {
+      const tempToken = jwt.sign(
+        { userId: user.id, purpose: '2fa' },
+        process.env.JWT_ACCESS_SECRET!,
+        { expiresIn: '5m' }
+      );
+
+      return res.json({
+        requiresTwoFactor: true,
+        tempToken,
+        message: 'Please provide 2FA code',
+      });
+    }
+
+    // Generate tokens
+    const payload = { userId: user.id, email: user.email, role: user.role };
+    const jwtAccessToken = generateAccessToken(payload);
+    const refreshToken = generateRefreshToken(payload);
+
+    // Store refresh token
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: user.id,
+        expiresAt: getRefreshTokenExpiry(),
+      },
+    });
+
+    await logAudit('USER_LOGIN', user.id, { email: user.email, authMethod: 'GOOGLE_MOBILE' });
+
+    res.json({
+      accessToken: jwtAccessToken,
       refreshToken,
       user: {
         id: user.id,
@@ -300,6 +410,8 @@ router.get('/me', authenticate, async (req: Request, res: Response, next: NextFu
         name: true,
         role: true,
         createdAt: true,
+        googleId: true,
+        twoFactorEnabled: true,
       },
     });
 
@@ -363,7 +475,7 @@ router.post('/change-password', authenticate, async (req: Request, res: Response
 // ==================== GOOGLE OAUTH ====================
 
 // POST /api/auth/google - Login/Register with Google
-router.post('/google', csrfTokenMiddleware, async (req: Request, res: Response, next: NextFunction) => {
+router.post('/google', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { idToken, credential } = req.body;
     const token = idToken || credential;

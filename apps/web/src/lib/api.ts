@@ -1,7 +1,7 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
 
 interface ApiOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: any;
   headers?: Record<string, string>;
   isFormData?: boolean;
@@ -9,6 +9,7 @@ interface ApiOptions {
 
 class ApiClient {
   private accessToken: string | null = null;
+  private csrfToken: string | null = null;
 
   setToken(token: string | null) {
     this.accessToken = token;
@@ -29,6 +30,23 @@ class ApiClient {
     return null;
   }
 
+  async getCsrfToken() {
+    if (this.csrfToken) return this.csrfToken;
+    try {
+      // Use fetch directly to avoid infinite loop with request()
+      const res = await fetch(`${API_URL}/csrf-token`, {
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include' // Important to verify cookie
+      });
+      const data = await res.json();
+      this.csrfToken = data.csrfToken;
+      return this.csrfToken;
+    } catch (error) {
+      console.error('Failed to fetch CSRF token:', error);
+      return null;
+    }
+  }
+
   async request<T>(endpoint: string, options: ApiOptions = {}): Promise<T> {
     const { method = 'GET', body, headers = {}, isFormData = false } = options;
 
@@ -45,15 +63,29 @@ class ApiClient {
       requestHeaders['Content-Type'] = 'application/json';
     }
 
+    // Add CSRF token for mutating requests
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      const csrfToken = await this.getCsrfToken();
+      if (csrfToken) {
+        requestHeaders['X-CSRF-Token'] = csrfToken;
+      }
+    }
+
     const response = await fetch(`${API_URL}${endpoint}`, {
       method,
       headers: requestHeaders,
       body: isFormData ? body : body ? JSON.stringify(body) : undefined,
+      credentials: 'include', // Important for cookies
     });
 
     const data = await response.json();
 
     if (!response.ok) {
+      if (response.status === 403 && data.error === 'invalid csrf token') {
+        // Token might be stale, verify flow needed?
+        // For now just error out, but in prod we might retry
+        this.csrfToken = null; // Clear invalid token
+      }
       throw new Error(data.error || 'An error occurred');
     }
 
@@ -95,6 +127,28 @@ class ApiClient {
       localStorage.removeItem('refreshToken');
       localStorage.removeItem('user');
     }
+  }
+
+  async googleLogin(credential: string) {
+    const data = await this.request<{
+      accessToken: string;
+      refreshToken: string;
+      user: any;
+      requiresTwoFactor?: boolean;
+      tempToken?: string;
+    }>('/auth/google', {
+      method: 'POST',
+      body: { credential },
+    });
+
+    if (data.accessToken) {
+      this.setToken(data.accessToken);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('refreshToken', data.refreshToken);
+        localStorage.setItem('user', JSON.stringify(data.user));
+      }
+    }
+    return data;
   }
 
   async getMe() {
@@ -329,6 +383,17 @@ class ApiClient {
     return `${API_URL}/quizzes/${quizId}/seb-config`;
   }
 
+  async downloadSebConfig(quizId: string): Promise<Blob> {
+    const token = this.getToken();
+    const response = await fetch(`${API_URL}/quizzes/${quizId}/seb-config`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      throw new Error('Failed to download SEB config');
+    }
+    return response.blob();
+  }
+
   // Attempts
   async startAttempt(quizId: string, sebHeaders?: { examKey?: string }) {
     const headers: Record<string, string> = {};
@@ -411,6 +476,40 @@ class ApiClient {
       method: 'PATCH',
       body: { scoreAwarded },
     });
+  }
+
+  // File Upload for FILE_UPLOAD questions
+  async uploadAnswerFiles(attemptId: string, answerId: string, files: File[]) {
+    const formData = new FormData();
+    files.forEach(file => {
+      formData.append('files', file);
+    });
+
+    return this.request<{ message: string; files: any[]; answer: any }>(
+      `/attempts/${attemptId}/answers/${answerId}/upload`,
+      {
+        method: 'POST',
+        body: formData,
+        isFormData: true,
+      }
+    );
+  }
+
+  async getAnswerFiles(attemptId: string, answerId: string) {
+    return this.request<{ files: any[] }>(
+      `/attempts/${attemptId}/answers/${answerId}/files`
+    );
+  }
+
+  // Plagiarism
+  async getPlagiarismReport(attemptId: string) {
+    return this.request<{
+      attemptId: string;
+      studentName: string;
+      quizTitle: string;
+      reports: any[];
+      overallFlagged: boolean;
+    }>(`/plagiarism/report/${attemptId}`);
   }
 
   // OMR
